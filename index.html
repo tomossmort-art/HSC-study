@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HSC Essay Memoriser &amp; Practice Hub</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <div class="app-container">
+    <header class="top-bar">
+      <div class="brand" id="homeBrandBtn">
+        <span class="brand-dot"></span>
+        HSC Study Hub
+      </div>
+      <div class="top-actions">
+        <button id="navHomeBtn" class="btn secondary">Subjects</button>
+        <button id="navTrackerBtn" class="btn ghost-accent">Revision Tracker</button>
+        <button id="navSettingsBtn" class="btn secondary">AI Settings &amp; Backup</button>
+        <button id="navAddSubjectBtn" class="btn primary">+ Add Subject</button>
+      </div>
+    </header>
+
+    <!-- VIEW 1: HOME PAGE (SUBJECT PILLARS) -->
+    <section id="homeView" class="view active">
+      <div class="home-hero">
+        <div>
+          <h1>Your Subject Pillars</h1>
+          <p class="subtitle">Master your essays with 4 active-recall modes, track retention, and drill HSC practice questions.</p>
+        </div>
+        <div class="stats-row">
+          <div class="stat-pill">
+            <span id="totalDueStat" class="stat-num scarlet-text">0</span>
+            <span class="stat-label">Due Now</span>
+          </div>
+          <div class="stat-pill">
+            <span id="homeRetentionStat" class="stat-num">--%</span>
+            <span class="stat-label">Retention</span>
+          </div>
+          <div class="stat-pill">
+            <span id="homeStreakStat" class="stat-num">0d</span>
+            <span class="stat-label">Streak</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="subjectPillarsGrid" class="pillar-grid"></div>
+    </section>
+
+    <!-- VIEW 2: REVISION & RETENTION TRACKER -->
+    <section id="trackerView" class="view">
+      <div class="section-header">
+        <div>
+          <h2>Retention &amp; Revision Tracker</h2>
+          <p class="subtitle">Anki-style spaced repetition schedule and memory analytics across all subjects.</p>
+        </div>
+        <button id="backFromTrackerBtn" class="btn secondary btn-sm">&larr; All Subjects</button>
+      </div>
+
+      <div class="tracker-kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Overall Retention</span>
+          <span id="trackerRetentionVal" class="kpi-val">--%</span>
+          <span class="kpi-sub">Reviews rated Hard, Good, or Easy</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Study Streak</span>
+          <span id="trackerStreakVal" class="kpi-val">0 days</span>
+          <span class="kpi-sub">Consecutive days with reviews</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Mastered Paragraphs</span>
+          <span id="trackerMasteredVal" class="kpi-val">0 / 0</span>
+          <span class="kpi-sub">Interval of 7+ days</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Total Reviews</span>
+          <span id="trackerTotalReviewsVal" class="kpi-val">0</span>
+          <span class="kpi-sub">All-time logged recall checks</span>
+        </div>
+      </div>
+
+      <div class="practice-toolbar" style="margin-top: 22px;">
+        <span class="muted-text" style="margin:0;">Filter schedule by subject:</span>
+        <select id="trackerSubjectFilter"></select>
+      </div>
+
+      <div id="trackerScheduleList" class="notes-list"></div>
+    </section>
+
+    <!-- VIEW 3: SUBJECT WORKSPACE -->
+    <section id="subjectView" class="view">
+      <div class="section-header">
+        <div class="study-title-row">
+          <span class="subject-badge">Subject Pillar</span>
+          <h2 id="subjectWorkspaceTitle">Economics</h2>
+          <button id="renameSubjectBtn" class="btn secondary btn-sm" title="Rename Subject">&#9998; Rename</button>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="deleteSubjectBtn" class="btn danger btn-sm">Delete Subject</button>
+          <button id="backToPillarsBtn" class="btn secondary btn-sm">&larr; All Subjects</button>
+        </div>
+      </div>
+
+      <!-- TOPIC / SET FILTER BAR -->
+      <div class="set-bar-wrap">
+        <div class="set-bar-left">
+          <span class="set-bar-label">Sets:</span>
+          <div id="setFilterBar" class="set-bar"></div>
+        </div>
+        <button id="addSetBtn" class="btn ghost-accent btn-sm">+ New Set</button>
+      </div>
+
+      <!-- 2 FOCUSED SUB-TABS -->
+      <div class="hub-tabs">
+        <button class="hub-tab-btn active" data-subtab="essays">
+          1. Essays (<span id="subEssayCount">0</span>)
+        </button>
+        <button class="hub-tab-btn" data-subtab="practice">
+          2. HSC Practice Questions (<span id="subHscCount">0</span>)
+        </button>
+      </div>
+
+      <div id="subjectStatusBanner" class="feedback-banner hidden"></div>
+
+      <!-- SUB-TAB 1: ESSAYS -->
+      <div id="subTabEssays" class="hub-panel active">
+        <div class="practice-toolbar">
+          <span class="muted-text">Cloze Fill-in &bull; Block Rebuilder &bull; First-Letter Recall &bull; Vanishing / Blind Recall</span>
+          <button id="newEssayInSubjectBtn" class="btn primary" style="margin-left:auto;">+ New Essay</button>
+        </div>
+        <div id="subjectEssaysContainer"></div>
+      </div>
+
+      <!-- SUB-TAB 2: DETAILED HSC PRACTICE QUESTIONS -->
+      <div id="subTabPractice" class="hub-panel">
+        <div class="flashcard" style="margin-bottom: 24px;">
+          <h3 class="sub-heading" style="margin-top:0;">Custom HSC Practice Question Generator</h3>
+          <div class="generator-grid">
+            <div class="gen-field">
+              <label for="genSetName">Question Set Name</label>
+              <input type="text" id="genSetName" placeholder="e.g. Topic 1: Global Economy" />
+            </div>
+            <div class="gen-field">
+              <label for="genMarkRange">Mark Range</label>
+              <select id="genMarkRange">
+                <option value="2-4 marks (Short Answer)">2–4 marks (Short Answer)</option>
+                <option value="5-8 marks (Extended Short Answer)" selected>5–8 marks (Extended Short Answer)</option>
+                <option value="10-15 marks (Mini-Essay / Structured)">10–15 marks (Mini-Essay)</option>
+                <option value="20 marks (Full HSC Essay)">20 marks (Full HSC Essay)</option>
+                <option value="Mixed (3 to 10 marks)">Mixed (3 to 10 marks)</option>
+              </select>
+            </div>
+            <div class="gen-field">
+              <label for="genVerb">NESA Directive Verb</label>
+              <select id="genVerb">
+                <option value="Mixed NESA verbs">Mixed (Auto)</option>
+                <option value="Explain">Explain</option>
+                <option value="Analyse">Analyse</option>
+                <option value="Assess">Assess</option>
+                <option value="Evaluate">Evaluate</option>
+                <option value="To what extent">To what extent</option>
+                <option value="Discuss">Discuss</option>
+                <option value="Compare and contrast">Compare &amp; Contrast</option>
+              </select>
+            </div>
+            <div class="gen-field">
+              <label for="genDifficulty">Target Standard</label>
+              <select id="genDifficulty">
+                <option value="Band 5 / Solid HSC">Standard HSC</option>
+                <option value="Band 6 / High-Distinction" selected>Band 6 Rigour</option>
+                <option value="Trial Exam Curveball (Selective/Hard)">Trial Curveball (Hard)</option>
+              </select>
+            </div>
+            <div class="gen-field">
+              <label for="genCount">Number of Questions</label>
+              <select id="genCount">
+                <option value="2">2 questions</option>
+                <option value="4" selected>4 questions</option>
+                <option value="6">6 questions</option>
+              </select>
+            </div>
+            <div class="gen-field">
+              <label for="genStimulus">Stimulus / Extract</label>
+              <select id="genStimulus">
+                <option value="auto" selected>Include Realistic Stimulus (Data / Quote / Case)</option>
+                <option value="none">No Stimulus (Direct Question)</option>
+              </select>
+            </div>
+            <div class="gen-field" style="grid-column: 1 / -1;">
+              <label for="genFocus">Topic / Syllabus Focus (Optional)</label>
+              <input type="text" id="genFocus" placeholder="e.g. Monetary policy &amp; inflation, R2P &amp; sanctions, Human Experiences..." />
+            </div>
+            <div class="gen-field" style="grid-column: 1 / -1;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <label for="genContextNotes">Optional: Paste Notes or Upload PDF/Text to Base Questions On</label>
+                <label class="btn ghost-accent btn-sm file-upload-btn">
+                  Load PDF / .txt
+                  <input type="file" id="genContextFile" accept=".pdf,.txt,.md" hidden />
+                </label>
+              </div>
+              <textarea id="genContextNotes" rows="3" placeholder="Leave blank to generate from the NSW HSC syllabus, or paste/upload specific syllabus dot points or class notes..."></textarea>
+            </div>
+          </div>
+          <div style="margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap;">
+            <button id="generateHscBtn" class="btn primary">Generate HSC Questions</button>
+            <button id="clearHscBtn" class="btn danger" style="margin-left:auto;">Clear Filtered Questions</button>
+          </div>
+        </div>
+
+        <div id="hscListContainer"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: ESSAY EDITOR -->
+    <section id="editorView" class="view">
+      <div class="section-header">
+        <h2 id="editorHeading">New Essay</h2>
+        <button id="cancelEditBtn" class="btn secondary">Back</button>
+      </div>
+
+      <div class="editor-toolbar">
+        <input type="text" id="essayTitle" placeholder="Essay Title (e.g. Mod A - Intro &amp; Body 1)" />
+        <select id="essaySubjectSelect" title="Subject"></select>
+        <select id="essaySetSelect" title="Set / Topic"></select>
+        <button id="addSetEditorBtn" class="btn ghost-accent btn-sm" type="button">+ Set</button>
+      </div>
+
+      <div class="editor-toolbar">
+        <button id="markClozeBtn" class="btn primary">Wrap Selection as Cloze (Ctrl+Shift+C)</button>
+        <button id="saveEssayBtn" class="btn success">Save &amp; Build Flashcards</button>
+      </div>
+
+      <p class="hint-text">
+        Paste your essay below. <strong>Leave a blank line between paragraphs</strong>—each paragraph becomes a study card. Highlight phrases and click <strong>Wrap Selection as Cloze</strong> (or type <code>{{like this}}</code>).
+      </p>
+
+      <textarea id="essayInput" rows="14" placeholder="Paragraph 1...&#10;&#10;Paragraph 2..."></textarea>
+      <div id="saveStatus" class="status-msg"></div>
+    </section>
+
+    <!-- VIEW 5: ESSAY STUDY SESSION (4 MEMORISATION MODES) -->
+    <section id="studyView" class="view">
+      <div class="study-header">
+        <div>
+          <div class="study-title-row">
+            <span id="studyDeckSubject" class="subject-badge">Subject</span>
+            <span id="studyDeckSet" class="set-badge">Set</span>
+            <h2 id="studyDeckTitle">Essay Title</h2>
+          </div>
+          <span id="studyProgress" class="muted-text">Card 1 of 3</span>
+        </div>
+        <button id="exitStudyBtn" class="btn secondary">Finish Session</button>
+      </div>
+
+      <div id="flashcardBox" class="flashcard">
+        <div class="card-top-bar">
+          <span id="cardParaLabel" class="para-badge">Paragraph 1</span>
+          <div class="mode-toggle">
+            <button class="mode-btn active" data-mode="cloze">1. Cloze</button>
+            <button class="mode-btn" data-mode="rebuild">2. Blocks</button>
+            <button class="mode-btn" data-mode="initials">3. First-Letter</button>
+            <button class="mode-btn" data-mode="vanish">4. Vanishing / Blind</button>
+          </div>
+        </div>
+
+        <!-- MODE 1: CLOZE -->
+        <div id="cardClozePanel" class="card-panel active">
+          <div class="practice-toolbar">
+            <div class="submode-toggle">
+              <button id="clozeAllModeBtn" class="submode-btn active">All at Once</button>
+              <button id="clozeOneModeBtn" class="submode-btn">1 at a Time</button>
+            </div>
+
+            <div id="oneByOneNav" class="one-nav hidden">
+              <button id="prevBlankBtn" class="btn secondary btn-sm">&larr;</button>
+              <span id="blankCounter" class="blank-counter">Blank 1 / 1</span>
+              <button id="nextBlankBtn" class="btn secondary btn-sm">&rarr;</button>
+            </div>
+
+            <button id="checkClozeBtn" class="btn primary">Check All</button>
+            <button id="revealClozeBtn" class="btn ghost-accent">Reveal All</button>
+            <button id="resetClozeBtn" class="btn secondary">Reset</button>
+
+            <label class="checkbox-label">
+              <input type="checkbox" id="lenientMode" checked />
+              Ignore case &amp; punctuation
+            </label>
+          </div>
+
+          <div id="clozeFeedbackBanner" class="feedback-banner hidden"></div>
+          <div id="clozeDisplay" class="study-box"></div>
+        </div>
+
+        <!-- MODE 2: BLOCK REBUILDER -->
+        <div id="cardRebuildPanel" class="card-panel">
+          <div class="practice-toolbar">
+            <label class="select-label">
+              Words per block:
+              <select id="chunkSizeSelect">
+                <option value="2">2 words</option>
+                <option value="3" selected>3 words</option>
+                <option value="4">4 words</option>
+                <option value="5">5 words</option>
+              </select>
+            </label>
+            <button id="checkRebuildBtn" class="btn primary">Check Order</button>
+            <button id="hintBlockBtn" class="btn ghost-accent">Hint (Next Block)</button>
+            <button id="resetRebuildBtn" class="btn secondary">Reshuffle</button>
+          </div>
+
+          <div class="rebuild-section">
+            <h4>Your Rebuilt Paragraph <small>(click a block to remove it)</small></h4>
+            <div id="answerZone" class="block-zone answer-zone"></div>
+          </div>
+
+          <div class="rebuild-section">
+            <h4>Phrase Bank <small>(click blocks in order)</small></h4>
+            <div id="bankZone" class="block-zone bank-zone"></div>
+          </div>
+
+          <div id="rebuildFeedback" class="feedback-banner hidden"></div>
+        </div>
+
+        <!-- MODE 3: FIRST-LETTER RECALL -->
+        <div id="cardInitialsPanel" class="card-panel">
+          <div class="practice-toolbar">
+            <span class="muted-text" style="margin:0;">Read aloud using only the first letters. Click any word to peek/hide it.</span>
+            <button id="initialsRevealAllBtn" class="btn ghost-accent btn-sm" style="margin-left:auto;">Reveal All</button>
+            <button id="initialsHideAllBtn" class="btn secondary btn-sm">Hide All</button>
+          </div>
+          <div id="initialsDisplay" class="study-box initials-box"></div>
+        </div>
+
+        <!-- MODE 4: VANISHING / BLIND RECALL -->
+        <div id="cardVanishPanel" class="card-panel">
+          <div class="practice-toolbar">
+            <span class="muted-text" style="margin:0;">Hide % of words:</span>
+            <div class="submode-toggle">
+              <button class="submode-btn vanish-lvl-btn" data-lvl="0">0%</button>
+              <button class="submode-btn vanish-lvl-btn active" data-lvl="25">25%</button>
+              <button class="submode-btn vanish-lvl-btn" data-lvl="50">50%</button>
+              <button class="submode-btn vanish-lvl-btn" data-lvl="75">75%</button>
+              <button class="submode-btn vanish-lvl-btn" data-lvl="100">100% Blind</button>
+            </div>
+            <button id="vanishReshuffleBtn" class="btn secondary btn-sm">New Mask</button>
+          </div>
+
+          <div id="vanishDisplay" class="study-box" style="margin-bottom: 16px;"></div>
+
+          <div class="blind-type-section">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <h4 style="font-size:0.9rem; color:var(--stone-light);">Blind Type-Out Check (Optional)</h4>
+              <div style="display:flex; gap:8px;">
+                <button id="checkBlindTypeBtn" class="btn primary btn-sm">Check Accuracy</button>
+                <button id="clearBlindTypeBtn" class="btn secondary btn-sm">Clear</button>
+              </div>
+            </div>
+            <textarea id="blindTypeInput" rows="4" placeholder="Try typing the paragraph from memory here and click Check Accuracy..."></textarea>
+            <div id="blindTypeResult" class="feedback-banner hidden" style="margin-top:12px;"></div>
+          </div>
+        </div>
+
+        <!-- SPACED REPETITION RATING BAR -->
+        <div class="srs-footer">
+          <p class="srs-prompt">How well did you remember this paragraph?</p>
+          <div class="srs-buttons">
+            <button class="srs-btn again" data-rating="again">
+              <span class="srs-title">Again</span>
+              <span class="srs-time">This session</span>
+            </button>
+            <button class="srs-btn hard" data-rating="hard">
+              <span class="srs-title">Hard</span>
+              <span class="srs-time" id="timeHard">12h</span>
+            </button>
+            <button class="srs-btn good" data-rating="good">
+              <span class="srs-title">Good</span>
+              <span class="srs-time" id="timeGood">1d</span>
+            </button>
+            <button class="srs-btn easy" data-rating="easy">
+              <span class="srs-title">Easy</span>
+              <span class="srs-time" id="timeEasy">4d</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="sessionCompleteBox" class="complete-box hidden">
+        <h2>Session Complete!</h2>
+        <p>You've reviewed all scheduled paragraphs in this essay. Your retention tracker has been updated.</p>
+        <div class="complete-actions">
+          <button id="backToSubjectCompleteBtn" class="btn primary">Back to Subject</button>
+          <button id="goToTrackerCompleteBtn" class="btn ghost-accent">View Revision Tracker</button>
+          <button id="studyAllAgainBtn" class="btn secondary">Practice All Again</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- AI SETTINGS & BACKUP MODAL -->
+  <div id="settingsModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="section-header">
+        <h2>AI Settings &amp; Backup</h2>
+        <button id="closeSettingsBtn" class="btn secondary btn-sm">Close</button>
+      </div>
+      <p class="hint-text">
+        Paste a free Gemini API key from <strong>Google AI Studio</strong> to generate detailed Band 6 HSC questions (with stimulus &amp; scaffolds) and unlock instant AI marking.
+      </p>
+      <div class="modal-field">
+        <label for="apiKeyInput">Gemini API Key</label>
+        <input type="password" id="apiKeyInput" placeholder="AIzaSy..." />
+      </div>
+      <div class="modal-field">
+        <label for="apiModelInput">Model ID</label>
+        <input type="text" id="apiModelInput" value="gemini-3.5-flash-lite" />
+      </div>
+      <div class="modal-actions">
+        <button id="saveSettingsBtn" class="btn primary">Save Settings</button>
+        <button id="clearApiKeyBtn" class="btn danger">Remove Key</button>
+      </div>
+
+      <hr class="modal-divider" />
+
+      <h3 class="mini-heading" style="margin-top:0;">Backup &amp; Restore</h3>
+      <div class="modal-actions">
+        <button id="exportBackupBtn" class="btn ghost-accent">Export Backup (.json)</button>
+        <label class="btn secondary file-upload-btn">
+          Import Backup
+          <input type="file" id="importBackupInput" accept=".json" hidden />
+        </label>
+      </div>
+
+      <div id="settingsStatus" class="status-msg"></div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
