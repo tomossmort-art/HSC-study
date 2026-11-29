@@ -55,6 +55,7 @@ let decks = safeLoad(STORAGE_KEY, []).map((d) => ({
 let hscQuestions = safeLoad(HSC_KEY, []).map((h) => ({
   ...h,
   set: h.set || "Uncategorised",
+  type: h.type || "short",
 }));
 
 let reviewHistory = safeLoad(HISTORY_KEY, []);
@@ -63,6 +64,7 @@ if (!Array.isArray(reviewHistory)) reviewHistory = [];
 let activeSubject = subjects[0] || "Economics";
 let activeSetFilter = "All";
 let activeSubTab = "essays";
+let openHscSetName = null;
 let editingDeckId = null;
 
 // Essay Study State
@@ -110,7 +112,7 @@ const totalDueStat = document.getElementById("totalDueStat");
 const homeRetentionStat = document.getElementById("homeRetentionStat");
 const homeStreakStat = document.getElementById("homeStreakStat");
 
-// Tracker Elements
+// Tracker
 const backFromTrackerBtn = document.getElementById("backFromTrackerBtn");
 const trackerRetentionVal = document.getElementById("trackerRetentionVal");
 const trackerStreakVal = document.getElementById("trackerStreakVal");
@@ -132,19 +134,32 @@ const subjectStatusBanner = document.getElementById("subjectStatusBanner");
 const newEssayInSubjectBtn = document.getElementById("newEssayInSubjectBtn");
 const subjectEssaysContainer = document.getElementById("subjectEssaysContainer");
 
-// Practice Question Generator
+// Practice Question Generator & Sets
+const hscGeneratorBox = document.getElementById("hscGeneratorBox");
+const genType = document.getElementById("genType");
 const genSetName = document.getElementById("genSetName");
+const genMarkRangeWrap = document.getElementById("genMarkRangeWrap");
 const genMarkRange = document.getElementById("genMarkRange");
+const genVerbWrap = document.getElementById("genVerbWrap");
 const genVerb = document.getElementById("genVerb");
 const genDifficulty = document.getElementById("genDifficulty");
 const genCount = document.getElementById("genCount");
+const genStimulusWrap = document.getElementById("genStimulusWrap");
 const genStimulus = document.getElementById("genStimulus");
 const genFocus = document.getElementById("genFocus");
 const genContextFile = document.getElementById("genContextFile");
 const genContextNotes = document.getElementById("genContextNotes");
 const generateHscBtn = document.getElementById("generateHscBtn");
-const clearHscBtn = document.getElementById("clearHscBtn");
-const hscListContainer = document.getElementById("hscListContainer");
+
+const hscSetsOverview = document.getElementById("hscSetsOverview");
+const hscSetsGrid = document.getElementById("hscSetsGrid");
+const hscActiveSetView = document.getElementById("hscActiveSetView");
+const backToHscSetsBtn = document.getElementById("backToHscSetsBtn");
+const activeHscSetTitle = document.getElementById("activeHscSetTitle");
+const activeHscSetScore = document.getElementById("activeHscSetScore");
+const renameActiveHscSetBtn = document.getElementById("renameActiveHscSetBtn");
+const resetMcqSetBtn = document.getElementById("resetMcqSetBtn");
+const hscActiveQuestionsList = document.getElementById("hscActiveQuestionsList");
 
 // Essay Editor
 const editorHeading = document.getElementById("editorHeading");
@@ -309,6 +324,19 @@ function groupBySet(items) {
   return map;
 }
 
+// ===== GENERATOR TYPE TOGGLE (SHORT ANSWER vs MCQ) =====
+function updateGenTypeUI() {
+  const isMcq = genType.value === "mcq";
+  genMarkRangeWrap.classList.toggle("hidden", isMcq);
+  genVerbWrap.classList.toggle("hidden", isMcq);
+  genStimulusWrap.classList.toggle("hidden", isMcq);
+  if (isMcq && parseInt(genCount.value, 10) < 6) {
+    genCount.value = "10";
+  }
+}
+genType.addEventListener("change", updateGenTypeUI);
+updateGenTypeUI();
+
 // ===== RETENTION & STREAK ANALYTICS =====
 function getOverallRetention() {
   if (reviewHistory.length === 0) return null;
@@ -325,10 +353,7 @@ function getDeckRetention(deckId) {
 
 function getDeckMastery(deck) {
   if (!deck.cards || deck.cards.length === 0) return 0;
-  const totalScore = deck.cards.reduce((sum, c) => {
-    const score = Math.min(1, (c.interval || 0) / 7);
-    return sum + score;
-  }, 0);
+  const totalScore = deck.cards.reduce((sum, c) => sum + Math.min(1, (c.interval || 0) / 7), 0);
   return Math.round((totalScore / deck.cards.length) * 100);
 }
 
@@ -342,10 +367,7 @@ function getStudyStreak() {
   const daySet = new Set(reviewHistory.map((r) => new Date(r.ts).toISOString().slice(0, 10)));
   let streak = 0;
   const d = new Date();
-  const todayStr = d.toISOString().slice(0, 10);
-  if (!daySet.has(todayStr)) {
-    d.setDate(d.getDate() - 1);
-  }
+  if (!daySet.has(d.toISOString().slice(0, 10))) d.setDate(d.getDate() - 1);
   while (daySet.has(d.toISOString().slice(0, 10))) {
     streak++;
     d.setDate(d.getDate() - 1);
@@ -430,7 +452,6 @@ function renderTracker() {
       activeSubject = deck.subject;
       startStudy(deck.id, isDue);
     });
-
     trackerScheduleList.appendChild(row);
   });
 }
@@ -483,6 +504,7 @@ function renameSet(subj, oldSetName) {
   decks.forEach((d) => { if (d.subject === subj && d.set === oldSetName) d.set = trimmed; });
   hscQuestions.forEach((h) => { if (h.subject === subj && h.set === oldSetName) h.set = trimmed; });
   if (activeSetFilter === oldSetName) activeSetFilter = trimmed;
+  if (openHscSetName === oldSetName) openHscSetName = trimmed;
   saveAll();
   renderSubjectWorkspace();
 }
@@ -493,6 +515,7 @@ function deleteSet(subj, setName) {
   decks.forEach((d) => { if (d.subject === subj && d.set === setName) d.set = "Uncategorised"; });
   hscQuestions.forEach((h) => { if (h.subject === subj && h.set === setName) h.set = "Uncategorised"; });
   if (activeSetFilter === setName) activeSetFilter = "All";
+  if (openHscSetName === setName) openHscSetName = null;
   saveAll();
   renderSubjectWorkspace();
 }
@@ -623,6 +646,7 @@ function renderHome() {
       activeSubject = subj;
       activeSetFilter = "All";
       activeSubTab = "essays";
+      openHscSetName = null;
       setBanner(subjectStatusBanner, "", "");
       showView("subject");
     });
@@ -642,6 +666,7 @@ navAddSubjectBtn.addEventListener("click", () => {
   }
   activeSubject = trimmed;
   activeSetFilter = "All";
+  openHscSetName = null;
   showView("subject");
 });
 
@@ -654,7 +679,11 @@ function switchSubTab(tabName) {
 }
 
 document.querySelectorAll(".hub-tab-btn").forEach((btn) => {
-  btn.addEventListener("click", () => switchSubTab(btn.dataset.subtab));
+  btn.addEventListener("click", () => {
+    openHscSetName = null;
+    switchSubTab(btn.dataset.subtab);
+    renderSubjectWorkspace();
+  });
 });
 
 function renderSetBar() {
@@ -667,7 +696,7 @@ function renderSetBar() {
   const allBtn = document.createElement("button");
   allBtn.className = `set-pill ${activeSetFilter === "All" ? "active" : ""}`;
   allBtn.textContent = "All Sets";
-  allBtn.addEventListener("click", () => { activeSetFilter = "All"; renderSubjectWorkspace(); });
+  allBtn.addEventListener("click", () => { activeSetFilter = "All"; openHscSetName = null; renderSubjectWorkspace(); });
   setFilterBar.appendChild(allBtn);
 
   Array.from(setNames).forEach((setName) => {
@@ -682,6 +711,7 @@ function renderSetBar() {
       if (e.target.classList.contains("ren")) { e.stopPropagation(); renameSet(activeSubject, setName); return; }
       if (e.target.classList.contains("del")) { e.stopPropagation(); deleteSet(activeSubject, setName); return; }
       activeSetFilter = setName;
+      openHscSetName = null;
       renderSubjectWorkspace();
     });
     setFilterBar.appendChild(pill);
@@ -725,7 +755,7 @@ function renderSubjectWorkspace() {
 
   if (activeSetFilter !== "All") genSetName.value = activeSetFilter;
 
-  // 1. RENDER ESSAYS WITH MASTERY & NEXT REVISION
+  // 1. RENDER ESSAYS
   if (subjDecks.length === 0) {
     subjectEssaysContainer.innerHTML = `<div class="empty-state">No essays in this view yet. Click <strong>+ New Essay</strong> to add one.</div>`;
   } else {
@@ -787,150 +817,278 @@ function renderSubjectWorkspace() {
     });
   }
 
-  // 2. RENDER DETAILED HSC PRACTICE QUESTIONS
-  if (subjHsc.length === 0) {
-    hscListContainer.innerHTML = `<div class="empty-state">No practice questions yet. Configure the generator above and click <strong>Generate HSC Questions</strong>.</div>`;
+  // 2. RENDER HSC PRACTICE SETS (CLEAN SET CARDS vs OPEN SET WORKSPACE)
+  if (openHscSetName) {
+    hscGeneratorBox.classList.add("hidden");
+    hscSetsOverview.classList.add("hidden");
+    hscActiveSetView.classList.remove("hidden");
+    renderActiveHscSet(openHscSetName);
   } else {
-    hscListContainer.innerHTML = "";
+    hscGeneratorBox.classList.remove("hidden");
+    hscSetsOverview.classList.remove("hidden");
+    hscActiveSetView.classList.add("hidden");
+
     const groupedHsc = groupBySet(subjHsc);
-    Object.keys(groupedHsc).forEach((setName) => {
-      const groupEl = document.createElement("div");
-      groupEl.className = "set-group";
-      groupEl.innerHTML = `
-        <div class="set-group-header">
-          <span class="set-group-title">${escapeHTML(setName)} (${groupedHsc[setName].length})</span>
-          <span class="set-group-line"></span>
-          <button class="btn secondary btn-sm ren-qset-btn">Rename Set</button>
-        </div>
-        <div class="notes-list"></div>
-      `;
-      groupEl.querySelector(".ren-qset-btn").addEventListener("click", () => renameSet(activeSubject, setName));
+    const setNames = Object.keys(groupedHsc);
 
-      const listEl = groupEl.querySelector(".notes-list");
-      groupedHsc[setName].forEach((q) => {
-        const markNum = parseInt(String(q.marks).match(/\d+/)?.[0] || "5", 10);
-        const defaultSeconds = Math.round(markNum * 1.8 * 60);
-        let remaining = defaultSeconds;
-        const verbGuide = NESA_VERB_GUIDES[q.verb] || "Directly answer the question using syllabus terminology and specific evidence.";
+    if (setNames.length === 0) {
+      hscSetsGrid.innerHTML = `<div class="empty-state">No practice sets yet. Choose <strong>Short Answer</strong> or <strong>Multiple Choice</strong> above and click <strong>Generate Question Set</strong>.</div>`;
+    } else {
+      hscSetsGrid.innerHTML = "";
+      setNames.forEach((setName) => {
+        const items = groupedHsc[setName];
+        const mcqCount = items.filter((i) => i.type === "mcq").length;
+        const shortCount = items.length - mcqCount;
+        const typeLabel =
+          mcqCount > 0 && shortCount > 0 ? "Mixed Set" : mcqCount > 0 ? "Multiple Choice" : "Short Answer";
 
-        const el = document.createElement("div");
-        el.className = "hsc-item";
-        el.innerHTML = `
-          <div class="hsc-item-header">
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-              <span class="subject-badge">${escapeHTML(q.verb || "HSC")}</span>
-              <span class="hsc-marks-badge">${escapeHTML(q.marks || "5 marks")}</span>
+        const cardEl = document.createElement("div");
+        cardEl.className = "deck-card";
+        cardEl.innerHTML = `
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+              <div class="deck-title" style="margin:0;">${escapeHTML(setName)}</div>
+              <span class="set-badge">${typeLabel}</span>
             </div>
-            <div class="hsc-timer-bar">
-              <span class="timer-display">${formatClock(remaining)}</span>
-              <button class="btn secondary btn-sm timer-toggle-btn">Start Timer</button>
-              <button class="btn secondary btn-sm timer-reset-btn">Reset</button>
+            <div class="deck-meta">
+              <span>${items.length} question${items.length === 1 ? "" : "s"}</span>
             </div>
           </div>
-          ${q.stimulus ? `<div class="hsc-stimulus-box"><div class="hsc-stimulus-label">Stimulus / Extract</div>${escapeHTML(q.stimulus)}</div>` : ""}
-          <div class="hsc-question-text">${escapeHTML(q.question)}</div>
-          <div class="hsc-verb-tip"><strong>Directive (${escapeHTML(q.verb || "HSC")}):</strong> ${escapeHTML(verbGuide)}</div>
-          <textarea class="hsc-answer-input" rows="6" placeholder="Write your exam response here..."></textarea>
-          <div class="word-count-row">
-            <span class="word-count-label">0 words</span>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button class="btn primary btn-sm ai-mark-btn">AI Mark My Answer</button>
-              ${q.scaffold ? `<button class="btn secondary btn-sm toggle-scaffold-btn">Band 6 Plan</button>` : ""}
-              <button class="btn ghost-accent btn-sm toggle-criteria-btn">Marking Criteria</button>
-              <button class="btn danger btn-sm del-hsc-btn">Delete</button>
-            </div>
+          <div class="deck-actions">
+            <button class="btn primary btn-sm open-set-btn">Open Set</button>
+            <button class="btn secondary btn-sm ren-set-btn">Rename</button>
+            <button class="btn danger btn-sm del-set-btn">Delete</button>
           </div>
-          <div class="hsc-detail-box ai-fb hidden"></div>
-          ${q.scaffold ? `<div class="hsc-detail-box scaffold hidden"><strong>Band 6 Scaffold / Plan:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
-          <div class="hsc-detail-box crit hidden"><strong>Marking Criteria:</strong>\n${escapeHTML(q.criteria)}</div>
         `;
 
-        const timerDisp = el.querySelector(".timer-display");
-        const timerBtn = el.querySelector(".timer-toggle-btn");
-        const resetBtn = el.querySelector(".timer-reset-btn");
-        const answerBox = el.querySelector(".hsc-answer-input");
-        const wcLabel = el.querySelector(".word-count-label");
-        const critEl = el.querySelector(".crit");
-        const scaffoldEl = el.querySelector(".scaffold");
-        const toggleCritBtn = el.querySelector(".toggle-criteria-btn");
-        const toggleScafBtn = el.querySelector(".toggle-scaffold-btn");
-        const aiMarkBtn = el.querySelector(".ai-mark-btn");
-        const aiFeedbackEl = el.querySelector(".ai-fb");
-
-        answerBox.addEventListener("input", () => {
-          const words = answerBox.value.trim().split(/\s+/).filter(Boolean).length;
-          wcLabel.textContent = `${words} word${words === 1 ? "" : "s"}`;
-        });
-
-        timerBtn.addEventListener("click", () => {
-          if (activeTimers[q.id]) {
-            clearInterval(activeTimers[q.id]);
-            delete activeTimers[q.id];
-            timerBtn.textContent = "Resume";
-          } else {
-            timerBtn.textContent = "Pause";
-            activeTimers[q.id] = setInterval(() => {
-              if (remaining > 0) {
-                remaining--;
-                timerDisp.textContent = formatClock(remaining);
-              } else {
-                clearInterval(activeTimers[q.id]);
-                delete activeTimers[q.id];
-                timerBtn.textContent = "Time Up!";
-              }
-            }, 1000);
-          }
-        });
-
-        resetBtn.addEventListener("click", () => {
-          if (activeTimers[q.id]) { clearInterval(activeTimers[q.id]); delete activeTimers[q.id]; }
-          remaining = defaultSeconds;
-          timerDisp.textContent = formatClock(remaining);
-          timerBtn.textContent = "Start Timer";
-        });
-
-        toggleCritBtn.addEventListener("click", () => critEl.classList.toggle("hidden"));
-        if (toggleScafBtn && scaffoldEl) {
-          toggleScafBtn.addEventListener("click", () => scaffoldEl.classList.toggle("hidden"));
-        }
-
-        aiMarkBtn.addEventListener("click", async () => {
-          const studentAns = answerBox.value.trim();
-          if (!studentAns) {
-            aiFeedbackEl.classList.remove("hidden");
-            aiFeedbackEl.textContent = "Type an answer in the box above first.";
-            return;
-          }
-          if (!localStorage.getItem(API_KEY_STORAGE)) {
-            aiFeedbackEl.classList.remove("hidden");
-            aiFeedbackEl.textContent = "Add a free Gemini API key in AI Settings to enable instant Band 6 marking, or use Marking Criteria to self-mark.";
-            return;
-          }
-          aiFeedbackEl.classList.remove("hidden");
-          aiFeedbackEl.textContent = "Marking your response against strict HSC Band 6 criteria...";
-          try {
-            const promptText = `You are a strict NSW HSC marker for ${activeSubject}.\n${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}\nMarking Criteria: ${q.criteria}\nStudent Response: ${studentAns}\n\nProvide:\n1. Estimated Mark out of ${q.marks}\n2. Strengths (2 concise bullet points)\n3. Exact fixes needed for full Band 6 marks (2-3 specific bullet points).`;
-            aiFeedbackEl.textContent = await callGeminiText(promptText);
-          } catch (err) {
-            aiFeedbackEl.textContent = "Could not reach Gemini API. Check your key or internet connection.";
-          }
-        });
-
-        el.querySelector(".del-hsc-btn").addEventListener("click", () => {
-          hscQuestions = hscQuestions.filter((item) => item.id !== q.id);
-          saveAll();
+        cardEl.querySelector(".open-set-btn").addEventListener("click", () => {
+          openHscSetName = setName;
           renderSubjectWorkspace();
         });
-
-        listEl.appendChild(el);
+        cardEl.querySelector(".ren-set-btn").addEventListener("click", () => renameSet(activeSubject, setName));
+        cardEl.querySelector(".del-set-btn").addEventListener("click", () => {
+          if (confirm(`Delete all ${items.length} questions in "${setName}"?`)) {
+            hscQuestions = hscQuestions.filter((h) => !(h.subject === activeSubject && (h.set || "Uncategorised") === setName));
+            saveAll();
+            renderSubjectWorkspace();
+          }
+        });
+        hscSetsGrid.appendChild(cardEl);
       });
-
-      hscListContainer.appendChild(groupEl);
-    });
+    }
   }
 }
 
-// ===== OPTIONAL PDF/TEXT CONTEXT LOADER =====
+function renderActiveHscSet(setName) {
+  clearAllTimers();
+  activeHscSetTitle.textContent = setName;
+  const items = hscQuestions.filter((h) => h.subject === activeSubject && (h.set || "Uncategorised") === setName);
+
+  if (items.length === 0) {
+    openHscSetName = null;
+    renderSubjectWorkspace();
+    return;
+  }
+
+  const mcqItems = items.filter((i) => i.type === "mcq");
+  let mcqCorrect = 0;
+  let mcqAnswered = 0;
+
+  if (mcqItems.length > 0) {
+    activeHscSetScore.classList.remove("hidden");
+    resetMcqSetBtn.classList.remove("hidden");
+    activeHscSetScore.textContent = `MCQ Score: 0 / ${mcqItems.length}`;
+  } else {
+    activeHscSetScore.classList.add("hidden");
+    resetMcqSetBtn.classList.add("hidden");
+  }
+
+  hscActiveQuestionsList.innerHTML = "";
+
+  items.forEach((q, idx) => {
+    // --- RENDER MULTIPLE CHOICE QUESTION ---
+    if (q.type === "mcq") {
+      const el = document.createElement("div");
+      el.className = "hsc-item";
+      const letters = ["A", "B", "C", "D"];
+      const opts = Array.isArray(q.options) ? q.options : [];
+
+      el.innerHTML = `
+        <div class="hsc-item-header">
+          <div style="display:flex; gap:8px; align-items:center;">
+            <span class="subject-badge">MCQ #${idx + 1}</span>
+            <span class="hsc-marks-badge">1 mark</span>
+          </div>
+          <button class="btn danger btn-sm del-q-btn">Delete</button>
+        </div>
+        <div class="hsc-question-text">${escapeHTML(q.question)}</div>
+        <div class="mcq-options"></div>
+        <div class="hsc-detail-box hidden mcq-exp"></div>
+      `;
+
+      const optsWrap = el.querySelector(".mcq-options");
+      const expBox = el.querySelector(".mcq-exp");
+      let answered = false;
+
+      opts.forEach((optText, optIdx) => {
+        const btn = document.createElement("button");
+        btn.className = "mcq-opt-btn";
+        btn.innerHTML = `<span class="mcq-letter">${letters[optIdx] || optIdx + 1}.</span><span>${escapeHTML(optText)}</span>`;
+        btn.addEventListener("click", () => {
+          if (answered) return;
+          answered = true;
+          mcqAnswered++;
+          const allBtns = optsWrap.querySelectorAll(".mcq-opt-btn");
+          allBtns.forEach((b) => (b.disabled = true));
+
+          if (optIdx === q.correctIndex) {
+            btn.classList.add("correct");
+            mcqCorrect++;
+          } else {
+            btn.classList.add("incorrect");
+            if (allBtns[q.correctIndex]) allBtns[q.correctIndex].classList.add("correct");
+          }
+
+          activeHscSetScore.textContent = `MCQ Score: ${mcqCorrect} / ${mcqItems.length}`;
+          expBox.classList.remove("hidden");
+          expBox.innerHTML = `<strong>${optIdx === q.correctIndex ? "&#10003; Correct!" : `&#10007; Correct Answer: ${letters[q.correctIndex]}`}</strong>\n${escapeHTML(q.explanation || "")}`;
+        });
+        optsWrap.appendChild(btn);
+      });
+
+      el.querySelector(".del-q-btn").addEventListener("click", () => {
+        hscQuestions = hscQuestions.filter((item) => item.id !== q.id);
+        saveAll();
+        renderActiveHscSet(setName);
+      });
+
+      hscActiveQuestionsList.appendChild(el);
+      return;
+    }
+
+    // --- RENDER SHORT ANSWER / EXTENDED RESPONSE ---
+    const markNum = parseInt(String(q.marks).match(/\d+/)?.[0] || "5", 10);
+    const defaultSeconds = Math.round(markNum * 1.8 * 60);
+    let remaining = defaultSeconds;
+    const verbGuide = NESA_VERB_GUIDES[q.verb] || "Directly answer the question using syllabus terminology and specific evidence.";
+
+    const el = document.createElement("div");
+    el.className = "hsc-item";
+    el.innerHTML = `
+      <div class="hsc-item-header">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <span class="subject-badge">${escapeHTML(q.verb || "HSC")}</span>
+          <span class="hsc-marks-badge">${escapeHTML(q.marks || "5 marks")}</span>
+        </div>
+        <div class="hsc-timer-bar">
+          <span class="timer-display">${formatClock(remaining)}</span>
+          <button class="btn secondary btn-sm timer-toggle-btn">Start Timer</button>
+          <button class="btn secondary btn-sm timer-reset-btn">Reset</button>
+        </div>
+      </div>
+      ${q.stimulus ? `<div class="hsc-stimulus-box"><div class="hsc-stimulus-label">Stimulus / Extract</div>${escapeHTML(q.stimulus)}</div>` : ""}
+      <div class="hsc-question-text">${escapeHTML(q.question)}</div>
+      <div class="hsc-verb-tip"><strong>Directive (${escapeHTML(q.verb || "HSC")}):</strong> ${escapeHTML(verbGuide)}</div>
+      <textarea class="hsc-answer-input" rows="6" placeholder="Write your exam response here..."></textarea>
+      <div class="word-count-row">
+        <span class="word-count-label">0 words</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn primary btn-sm ai-mark-btn">AI Mark My Answer</button>
+          ${q.scaffold ? `<button class="btn secondary btn-sm toggle-scaffold-btn">Band 6 Plan</button>` : ""}
+          <button class="btn ghost-accent btn-sm toggle-criteria-btn">Marking Criteria</button>
+          <button class="btn danger btn-sm del-hsc-btn">Delete</button>
+        </div>
+      </div>
+      <div class="hsc-detail-box ai-fb hidden"></div>
+      ${q.scaffold ? `<div class="hsc-detail-box scaffold hidden"><strong>Band 6 Scaffold / Plan:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
+      <div class="hsc-detail-box crit hidden"><strong>Marking Criteria:</strong>\n${escapeHTML(q.criteria)}</div>
+    `;
+
+    const timerDisp = el.querySelector(".timer-display");
+    const timerBtn = el.querySelector(".timer-toggle-btn");
+    const resetBtn = el.querySelector(".timer-reset-btn");
+    const answerBox = el.querySelector(".hsc-answer-input");
+    const wcLabel = el.querySelector(".word-count-label");
+    const critEl = el.querySelector(".crit");
+    const scaffoldEl = el.querySelector(".scaffold");
+    const toggleCritBtn = el.querySelector(".toggle-criteria-btn");
+    const toggleScafBtn = el.querySelector(".toggle-scaffold-btn");
+    const aiMarkBtn = el.querySelector(".ai-mark-btn");
+    const aiFeedbackEl = el.querySelector(".ai-fb");
+
+    answerBox.addEventListener("input", () => {
+      const words = answerBox.value.trim().split(/\s+/).filter(Boolean).length;
+      wcLabel.textContent = `${words} word${words === 1 ? "" : "s"}`;
+    });
+
+    timerBtn.addEventListener("click", () => {
+      if (activeTimers[q.id]) {
+        clearInterval(activeTimers[q.id]);
+        delete activeTimers[q.id];
+        timerBtn.textContent = "Resume";
+      } else {
+        timerBtn.textContent = "Pause";
+        activeTimers[q.id] = setInterval(() => {
+          if (remaining > 0) {
+            remaining--;
+            timerDisp.textContent = formatClock(remaining);
+          } else {
+            clearInterval(activeTimers[q.id]);
+            delete activeTimers[q.id];
+            timerBtn.textContent = "Time Up!";
+          }
+        }, 1000);
+      }
+    });
+
+    resetBtn.addEventListener("click", () => {
+      if (activeTimers[q.id]) { clearInterval(activeTimers[q.id]); delete activeTimers[q.id]; }
+      remaining = defaultSeconds;
+      timerDisp.textContent = formatClock(remaining);
+      timerBtn.textContent = "Start Timer";
+    });
+
+    toggleCritBtn.addEventListener("click", () => critEl.classList.toggle("hidden"));
+    if (toggleScafBtn && scaffoldEl) toggleScafBtn.addEventListener("click", () => scaffoldEl.classList.toggle("hidden"));
+
+    aiMarkBtn.addEventListener("click", async () => {
+      const studentAns = answerBox.value.trim();
+      if (!studentAns) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Type an answer in the box above first."; return; }
+      if (!localStorage.getItem(API_KEY_STORAGE)) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Add a free Gemini API key in AI Settings to enable instant Band 6 marking."; return; }
+      aiFeedbackEl.classList.remove("hidden");
+      aiFeedbackEl.textContent = "Marking your response against strict HSC Band 6 criteria...";
+      try {
+        const promptText = `You are a strict NSW HSC marker for ${activeSubject}.\n${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}\nMarking Criteria: ${q.criteria}\nStudent Response: ${studentAns}\n\nProvide:\n1. Estimated Mark out of ${q.marks}\n2. Strengths (2 concise bullet points)\n3. Exact fixes needed for full Band 6 marks (2-3 specific bullet points).`;
+        aiFeedbackEl.textContent = await callGeminiText(promptText);
+      } catch (err) {
+        aiFeedbackEl.textContent = "Could not reach Gemini API. Check your key or internet connection.";
+      }
+    });
+
+    el.querySelector(".del-hsc-btn").addEventListener("click", () => {
+      hscQuestions = hscQuestions.filter((item) => item.id !== q.id);
+      saveAll();
+      renderActiveHscSet(setName);
+    });
+
+    hscActiveQuestionsList.appendChild(el);
+  });
+}
+
+backToHscSetsBtn.addEventListener("click", () => {
+  openHscSetName = null;
+  renderSubjectWorkspace();
+});
+
+renameActiveHscSetBtn.addEventListener("click", () => {
+  if (openHscSetName) renameSet(activeSubject, openHscSetName);
+});
+
+resetMcqSetBtn.addEventListener("click", () => {
+  if (openHscSetName) renderActiveHscSet(openHscSetName);
+});
+
+// ===== PDF/TEXT CONTEXT LOADER =====
 genContextFile.addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -952,7 +1110,7 @@ genContextFile.addEventListener("change", async (e) => {
         text += content.items.map((it) => it.str).join(" ") + "\n\n";
       }
       genContextNotes.value = text.trim();
-      setBanner(subjectStatusBanner, "success", `Loaded ${pdf.numPages} page(s) into question generator context.`);
+      setBanner(subjectStatusBanner, "success", `Loaded ${pdf.numPages} page(s) into question generator.`);
     } catch (err) {
       setBanner(subjectStatusBanner, "error", "Could not read that PDF.");
     }
@@ -963,24 +1121,13 @@ genContextFile.addEventListener("change", async (e) => {
   const reader = new FileReader();
   reader.onload = () => {
     genContextNotes.value = reader.result;
-    setBanner(subjectStatusBanner, "success", `Loaded "${escapeHTML(file.name)}" into question generator context.`);
+    setBanner(subjectStatusBanner, "success", `Loaded "${escapeHTML(file.name)}" into question generator.`);
   };
   reader.readAsText(file);
   e.target.value = "";
 });
 
-clearHscBtn.addEventListener("click", () => {
-  const scope = activeSetFilter === "All" ? `all of ${activeSubject}` : `set "${activeSetFilter}"`;
-  if (confirm(`Clear practice questions in ${scope}?`)) {
-    hscQuestions = hscQuestions.filter(
-      (h) => !(h.subject === activeSubject && (activeSetFilter === "All" || (h.set || "Uncategorised") === activeSetFilter))
-    );
-    saveAll();
-    renderSubjectWorkspace();
-  }
-});
-
-// ===== GEMINI API & DETAILED HSC QUESTION GENERATOR =====
+// ===== GEMINI API & SHORT ANSWER / MCQ GENERATOR =====
 async function callGeminiText(promptText) {
   const apiKey = localStorage.getItem(API_KEY_STORAGE);
   const model = localStorage.getItem(API_MODEL_STORAGE) || "gemini-3.5-flash-lite";
@@ -1014,6 +1161,7 @@ async function callGeminiJSON(promptText) {
 }
 
 generateHscBtn.addEventListener("click", async () => {
+  const qType = genType.value; // "short" | "mcq"
   const markRange = genMarkRange.value;
   const verb = genVerb.value;
   const difficulty = genDifficulty.value;
@@ -1022,27 +1170,41 @@ generateHscBtn.addEventListener("click", async () => {
   const focus = genFocus.value.trim();
   const contextNotes = genContextNotes.value.trim();
 
-  const rawSetName = genSetName.value.trim() || (activeSetFilter !== "All" ? activeSetFilter : (focus || activeSubject));
+  const defaultLabel = qType === "mcq" ? `${focus || activeSubject} MCQs` : (focus || activeSubject);
+  const rawSetName = genSetName.value.trim() || (activeSetFilter !== "All" ? activeSetFilter : defaultLabel);
   const setName = ensureSetExists(activeSubject, rawSetName);
 
   const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
-  setBanner(subjectStatusBanner, "info", hasKey ? "Generating detailed Band 6 HSC questions with Gemini AI..." : "Generating detailed HSC questions (Offline Mode)...");
+  setBanner(subjectStatusBanner, "info", hasKey ? `Generating ${qType === "mcq" ? "Multiple Choice" : "Short Answer"} set with Gemini AI...` : "Generating set (Offline Mode)...");
 
   let results = null;
   let usedAI = false;
 
   if (hasKey) {
     try {
-      const promptText = `You are a senior NSW HSC exam writer for ${activeSubject}.
+      const promptText =
+        qType === "mcq"
+          ? `You are a senior NSW HSC exam writer for ${activeSubject}.
+Create exactly ${count} challenging HSC-style Multiple Choice Questions (${difficulty}).
+${focus ? `- Topic Focus: ${focus}` : ""}
+${contextNotes ? `\nBase the questions strictly on these notes:\n${contextNotes.slice(0, 16000)}` : `\nBase the questions on the NSW Year 12 HSC ${activeSubject} syllabus.`}
+
+Return ONLY a JSON array of objects with keys:
+- "question" (string)
+- "options" (array of exactly 4 plausible strings, without A/B/C/D prefixes)
+- "correctIndex" (integer 0, 1, 2, or 3)
+- "explanation" (concise 1-2 sentence Band 6 explanation of why the answer is correct).`
+          : `You are a senior NSW HSC exam writer for ${activeSubject}.
 Create exactly ${count} highly realistic, rigorous HSC exam practice questions.
 - Mark range: ${markRange}
 - NESA Directive Verb: ${verb}
 - Target Difficulty: ${difficulty}
-- Stimulus: ${wantStimulus ? "Include a realistic short stimulus (e.g. economic data/figures, legal case/article excerpt, literary quote, or geographic scenario) in the 'stimulus' field." : "Leave 'stimulus' as an empty string."}
+- Stimulus: ${wantStimulus ? "Include a realistic short stimulus in the 'stimulus' field." : "Leave 'stimulus' as an empty string."}
 ${focus ? `- Topic / Syllabus Focus: ${focus}` : ""}
 ${contextNotes ? `\nBase the questions on these notes:\n${contextNotes.slice(0, 15000)}` : `\nBase the questions on the NSW Year 12 HSC ${activeSubject} syllabus.`}
 
 Return ONLY a JSON array of objects with keys: "verb", "marks" (e.g. "6 marks"), "stimulus", "question", "scaffold" (Band 6 response plan), and "criteria" (NESA-style marking rubric broken down by mark bands).`;
+
       results = await callGeminiJSON(promptText);
       if (Array.isArray(results) && results.length > 0) usedAI = true;
     } catch (err) {
@@ -1050,42 +1212,86 @@ Return ONLY a JSON array of objects with keys: "verb", "marks" (e.g. "6 marks"),
     }
   }
 
+  // Offline Fallbacks
   if (!results) {
-    const defaultMark = markRange.match(/\d+/)?.[0] || "6";
-    const verbsPool = verb === "Mixed NESA verbs" ? ["Explain", "Analyse", "Assess", "Evaluate", "Discuss", "To what extent"] : [verb];
-    const topicLabel = focus || activeSubject;
-
-    results = [];
-    for (let i = 0; i < count; i++) {
-      const v = verbsPool[i % verbsPool.length];
-      results.push({
-        verb: v,
-        marks: `${defaultMark} marks`,
-        stimulus: wantStimulus ? `Consider contemporary developments and syllabus case studies relating to ${topicLabel} in ${activeSubject}.` : "",
-        question: `${v} the effectiveness and broader implications of key responses or concepts within ${topicLabel}.`,
-        scaffold: `1. Opening Judgement / Thesis: Directly answer "${v}" with a clear, nuanced position.\n2. Body Point 1: Define core syllabus concept + link cause-and-effect + integrate specific evidence/data.\n3. Body Point 2: Evaluate limitations, counter-perspectives, or long-term impacts.\n4. Concluding Link: Reaffirm overall judgement.`,
-        criteria: `Band 6 (Full Marks): Sustained, sophisticated response that directly addresses "${v}", integrates precise ${activeSubject} terminology, and supports arguments with specific evidence.\nBand 4-5: Sound explanation with relevant examples, but limited evaluative depth.\nBand 2-3: Generalised or descriptive statements with minimal syllabus terminology.`,
+    if (qType === "mcq") {
+      const lines = contextNotes.split(/\n+/).map((l) => l.trim()).filter((l) => l.includes(":") && l.length > 12);
+      const pairs = lines.map((l) => {
+        const idx = l.indexOf(":");
+        return { term: l.slice(0, idx).replace(/^[-*•]\s*/, "").trim(), def: l.slice(idx + 1).trim() };
       });
+      results = [];
+      for (let i = 0; i < Math.min(count, Math.max(pairs.length, 4)); i++) {
+        if (pairs.length >= 4) {
+          const correct = pairs[i % pairs.length];
+          const distractors = shuffleArray(pairs.filter((p) => p.term !== correct.term)).slice(0, 3).map((p) => p.def);
+          const allOpts = shuffleArray([correct.def, ...distractors]);
+          results.push({
+            question: `Which of the following best describes "${correct.term}"?`,
+            options: allOpts,
+            correctIndex: allOpts.indexOf(correct.def),
+            explanation: `${correct.term}: ${correct.def}`,
+          });
+        } else {
+          results.push({
+            question: `Sample HSC MCQ #${i + 1} for ${focus || activeSubject} (Add a Gemini API key in Settings for tailored AI MCQs from your notes).`,
+            options: ["Key syllabus concept A", "Key syllabus concept B", "Key syllabus concept C", "Key syllabus concept D"],
+            correctIndex: 0,
+            explanation: "Connect a free Gemini API key in AI Settings to generate real HSC multiple choice questions from any notes.",
+          });
+        }
+      }
+    } else {
+      const defaultMark = markRange.match(/\d+/)?.[0] || "6";
+      const verbsPool = verb === "Mixed NESA verbs" ? ["Explain", "Analyse", "Assess", "Evaluate", "Discuss", "To what extent"] : [verb];
+      const topicLabel = focus || activeSubject;
+      results = [];
+      for (let i = 0; i < count; i++) {
+        const v = verbsPool[i % verbsPool.length];
+        results.push({
+          verb: v,
+          marks: `${defaultMark} marks`,
+          stimulus: wantStimulus ? `Consider contemporary developments and syllabus case studies relating to ${topicLabel} in ${activeSubject}.` : "",
+          question: `${v} the effectiveness and broader implications of key responses or concepts within ${topicLabel}.`,
+          scaffold: `1. Opening Judgement / Thesis: Directly answer "${v}" with a clear, nuanced position.\n2. Body Point 1: Define core syllabus concept + link cause-and-effect + integrate specific evidence/data.\n3. Body Point 2: Evaluate limitations, counter-perspectives, or long-term impacts.\n4. Concluding Link: Reaffirm overall judgement.`,
+          criteria: `Band 6 (Full Marks): Sustained, sophisticated response that directly addresses "${v}", integrates precise ${activeSubject} terminology, and supports arguments with specific evidence.\nBand 4-5: Sound explanation with relevant examples, but limited evaluative depth.`,
+        });
+      }
     }
   }
 
   results.forEach((item, idx) => {
-    hscQuestions.unshift({
-      id: `${Date.now()}_${idx}`,
-      subject: activeSubject,
-      set: setName,
-      verb: item.verb || "HSC",
-      marks: item.marks || "6 marks",
-      stimulus: item.stimulus || "",
-      question: item.question,
-      scaffold: item.scaffold || "",
-      criteria: item.criteria || "",
-    });
+    if (qType === "mcq") {
+      hscQuestions.push({
+        id: `${Date.now()}_${idx}`,
+        subject: activeSubject,
+        set: setName,
+        type: "mcq",
+        question: item.question,
+        options: Array.isArray(item.options) ? item.options.slice(0, 4) : ["Option A", "Option B", "Option C", "Option D"],
+        correctIndex: typeof item.correctIndex === "number" ? item.correctIndex : 0,
+        explanation: item.explanation || "",
+      });
+    } else {
+      hscQuestions.unshift({
+        id: `${Date.now()}_${idx}`,
+        subject: activeSubject,
+        set: setName,
+        type: "short",
+        verb: item.verb || "HSC",
+        marks: item.marks || "6 marks",
+        stimulus: item.stimulus || "",
+        question: item.question,
+        scaffold: item.scaffold || "",
+        criteria: item.criteria || "",
+      });
+    }
   });
 
   saveAll();
+  openHscSetName = setName;
   renderSubjectWorkspace();
-  setBanner(subjectStatusBanner, "success", `Added ${results.length} detailed HSC questions to "${escapeHTML(setName)}" (${usedAI ? "Gemini AI" : "Offline Mode"}).`);
+  setBanner(subjectStatusBanner, "success", `Created ${results.length} ${qType === "mcq" ? "MCQs" : "Short Answer questions"} in set "${escapeHTML(setName)}" (${usedAI ? "Gemini AI" : "Offline Mode"}).`);
 });
 
 // ===== ESSAY EDITOR =====
@@ -1564,10 +1770,7 @@ checkBlindTypeBtn.addEventListener("click", () => {
   if (!currentCard) return;
   const targetWords = normalizeText(currentCard.text.replace(/\{\{|\}\}/g, ""), true).split(" ").filter(Boolean);
   const typedWords = normalizeText(blindTypeInput.value, true).split(" ").filter(Boolean);
-  if (!typedWords.length) {
-    setBanner(blindTypeResult, "error", "Type your paragraph from memory first.");
-    return;
-  }
+  if (!typedWords.length) { setBanner(blindTypeResult, "error", "Type your paragraph from memory first."); return; }
   let matches = 0;
   const targetBag = [...targetWords];
   typedWords.forEach((w) => {
@@ -1575,11 +1778,7 @@ checkBlindTypeBtn.addEventListener("click", () => {
     if (idx !== -1) { matches++; targetBag.splice(idx, 1); }
   });
   const pct = Math.round((matches / targetWords.length) * 100);
-  setBanner(
-    blindTypeResult,
-    pct >= 85 ? "success" : "info",
-    `Accuracy: <strong>${pct}%</strong> (${matches} / ${targetWords.length} key words recalled).`
-  );
+  setBanner(blindTypeResult, pct >= 85 ? "success" : "info", `Accuracy: <strong>${pct}%</strong> (${matches} / ${targetWords.length} key words recalled).`);
 });
 
 clearBlindTypeBtn.addEventListener("click", () => { blindTypeInput.value = ""; setBanner(blindTypeResult, "", ""); });
@@ -1606,13 +1805,7 @@ document.querySelectorAll("#flashcardBox .srs-btn").forEach((btn) => {
     const res = calculateNextInterval(currentCard, rating);
     Object.assign(currentCard, res);
 
-    // Log review for Retention & Streak Tracker
-    reviewHistory.push({
-      ts: Date.now(),
-      deckId: activeDeckId,
-      cardId: currentCard.id,
-      rating,
-    });
+    reviewHistory.push({ ts: Date.now(), deckId: activeDeckId, cardId: currentCard.id, rating });
 
     const finishedId = studyQueue.shift();
     if (rating === "again") {
