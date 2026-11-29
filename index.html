@@ -31,7 +31,7 @@
       <div class="home-hero">
         <div>
           <h1>Your Subject Pillars</h1>
-          <p class="subtitle">Master your essays with 4 active-recall modes, track retention, and drill HSC practice questions.</p>
+          <p class="subtitle">Master your essays with 4 active-recall modes, track retention, and drill HSC practice sets.</p>
         </div>
         <div class="stats-row">
           <div class="stat-pill">
@@ -122,7 +122,7 @@
           1. Essays (<span id="subEssayCount">0</span>)
         </button>
         <button class="hub-tab-btn" data-subtab="practice">
-          2. HSC Practice Questions (<span id="subHscCount">0</span>)
+          2. HSC Practice Sets (<span id="subHscCount">0</span>)
         </button>
       </div>
 
@@ -137,16 +137,24 @@
         <div id="subjectEssaysContainer"></div>
       </div>
 
-      <!-- SUB-TAB 2: DETAILED HSC PRACTICE QUESTIONS -->
+      <!-- SUB-TAB 2: HSC PRACTICE QUESTION SETS (SHORT ANSWER & MCQ) -->
       <div id="subTabPractice" class="hub-panel">
-        <div class="flashcard" style="margin-bottom: 24px;">
-          <h3 class="sub-heading" style="margin-top:0;">Custom HSC Practice Question Generator</h3>
+        <!-- Generator Card -->
+        <div id="hscGeneratorBox" class="flashcard" style="margin-bottom: 24px;">
+          <h3 class="sub-heading" style="margin-top:0;">Custom HSC Practice Set Generator</h3>
           <div class="generator-grid">
             <div class="gen-field">
-              <label for="genSetName">Question Set Name</label>
-              <input type="text" id="genSetName" placeholder="e.g. Topic 1: Global Economy" />
+              <label for="genType">Question Type</label>
+              <select id="genType">
+                <option value="short" selected>Short Answer / Extended Response</option>
+                <option value="mcq">Multiple Choice (MCQ)</option>
+              </select>
             </div>
             <div class="gen-field">
+              <label for="genSetName">Set Name</label>
+              <input type="text" id="genSetName" placeholder="e.g. Topic 1: Global Economy" />
+            </div>
+            <div class="gen-field" id="genMarkRangeWrap">
               <label for="genMarkRange">Mark Range</label>
               <select id="genMarkRange">
                 <option value="2-4 marks (Short Answer)">2–4 marks (Short Answer)</option>
@@ -156,7 +164,7 @@
                 <option value="Mixed (3 to 10 marks)">Mixed (3 to 10 marks)</option>
               </select>
             </div>
-            <div class="gen-field">
+            <div class="gen-field" id="genVerbWrap">
               <label for="genVerb">NESA Directive Verb</label>
               <select id="genVerb">
                 <option value="Mixed NESA verbs">Mixed (Auto)</option>
@@ -183,9 +191,11 @@
                 <option value="2">2 questions</option>
                 <option value="4" selected>4 questions</option>
                 <option value="6">6 questions</option>
+                <option value="10">10 questions</option>
+                <option value="15">15 questions</option>
               </select>
             </div>
-            <div class="gen-field">
+            <div class="gen-field" id="genStimulusWrap">
               <label for="genStimulus">Stimulus / Extract</label>
               <select id="genStimulus">
                 <option value="auto" selected>Include Realistic Stimulus (Data / Quote / Case)</option>
@@ -198,22 +208,43 @@
             </div>
             <div class="gen-field" style="grid-column: 1 / -1;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <label for="genContextNotes">Optional: Paste Notes or Upload PDF/Text to Base Questions On</label>
+                <label for="genContextNotes">Paste Notes or Upload PDF/Text to Base Questions On</label>
                 <label class="btn ghost-accent btn-sm file-upload-btn">
                   Load PDF / .txt
                   <input type="file" id="genContextFile" accept=".pdf,.txt,.md" hidden />
                 </label>
               </div>
-              <textarea id="genContextNotes" rows="3" placeholder="Leave blank to generate from the NSW HSC syllabus, or paste/upload specific syllabus dot points or class notes..."></textarea>
+              <textarea id="genContextNotes" rows="3" placeholder="Paste your topic notes or upload a PDF to generate tailored Short Answer or Multiple Choice sets..."></textarea>
             </div>
           </div>
           <div style="margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap;">
-            <button id="generateHscBtn" class="btn primary">Generate HSC Questions</button>
-            <button id="clearHscBtn" class="btn danger" style="margin-left:auto;">Clear Filtered Questions</button>
+            <button id="generateHscBtn" class="btn primary">Generate Question Set</button>
           </div>
         </div>
 
-        <div id="hscListContainer"></div>
+        <!-- Clean Question Sets Grid -->
+        <div id="hscSetsOverview">
+          <div class="section-header" style="margin-bottom: 14px;">
+            <h3 class="sub-heading" style="margin:0;">Your Practice Sets</h3>
+          </div>
+          <div id="hscSetsGrid" class="deck-grid"></div>
+        </div>
+
+        <!-- Active Set Workspace (Hidden until a Set is opened) -->
+        <div id="hscActiveSetView" class="hidden">
+          <div class="section-header">
+            <div class="study-title-row">
+              <button id="backToHscSetsBtn" class="btn secondary btn-sm">&larr; All Sets</button>
+              <h3 id="activeHscSetTitle" style="margin:0; font-size:1.2rem;">Set Name</h3>
+              <span id="activeHscSetScore" class="hsc-marks-badge hidden">Score: 0 / 0</span>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="renameActiveHscSetBtn" class="btn secondary btn-sm">&#9998; Rename Set</button>
+              <button id="resetMcqSetBtn" class="btn ghost-accent btn-sm hidden">Reset Quiz</button>
+            </div>
+          </div>
+          <div id="hscActiveQuestionsList" class="notes-list"></div>
+        </div>
       </div>
     </section>
 
@@ -410,7 +441,7 @@
         <button id="closeSettingsBtn" class="btn secondary btn-sm">Close</button>
       </div>
       <p class="hint-text">
-        Paste a free Gemini API key from <strong>Google AI Studio</strong> to generate detailed Band 6 HSC questions (with stimulus &amp; scaffolds) and unlock instant AI marking.
+        Paste a free Gemini API key from <strong>Google AI Studio</strong> to generate detailed Band 6 Short Answer &amp; Multiple Choice sets and unlock instant AI marking.
       </p>
       <div class="modal-field">
         <label for="apiKeyInput">Gemini API Key</label>
