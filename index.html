@@ -154,6 +154,10 @@
               <label for="genSetName">Set Name</label>
               <input type="text" id="genSetName" placeholder="e.g. Topic 1: Global Economy" />
             </div>
+            <div class="gen-field">
+              <label for="genSubSetName">Sub-set Name (Optional)</label>
+              <input type="text" id="genSubSetName" placeholder="e.g. Case Studies / Part A" />
+            </div>
             <div class="gen-field" id="genMarkRangeWrap">
               <label for="genMarkRange">Mark Range</label>
               <select id="genMarkRange">
@@ -260,6 +264,8 @@
         <select id="essaySubjectSelect" title="Subject"></select>
         <select id="essaySetSelect" title="Set / Topic"></select>
         <button id="addSetEditorBtn" class="btn ghost-accent btn-sm" type="button">+ Set</button>
+        <select id="essaySubSetSelect" title="Sub-set"></select>
+        <button id="addSubSetEditorBtn" class="btn ghost-accent btn-sm" type="button">+ Sub-set</button>
       </div>
 
       <div class="editor-toolbar">
@@ -431,6 +437,13 @@
         </div>
       </div>
     </section>
+  </div>
+
+  <!-- FLOATING BOTTOM SUB-SET PICKER -->
+  <div id="bottomSubSetBar" class="bottom-subset-dock hidden">
+    <span id="bottomSubSetLabel" class="set-bar-label">Sub-sets:</span>
+    <div id="subSetFilterBar" class="set-bar"></div>
+    <button id="addSubSetBtn" class="btn ghost-accent btn-sm">+ Sub-set</button>
   </div>
 
   <!-- AI SETTINGS & BACKUP MODAL -->
