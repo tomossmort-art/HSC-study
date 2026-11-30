@@ -17,6 +17,7 @@ if (typeof pdfjsLib !== "undefined") {
 const STORAGE_KEY = "essay_memoriser_srs_v2";
 const SUBJECTS_KEY = "essay_memoriser_subjects_v1";
 const SETS_KEY = "essay_memoriser_sets_v1";
+const SUBSETS_KEY = "essay_memoriser_subsets_v1";
 const HSC_KEY = "essay_memoriser_hsc_v1";
 const HISTORY_KEY = "essay_memoriser_history_v1";
 const API_KEY_STORAGE = "essay_memoriser_gemini_key";
@@ -46,15 +47,20 @@ if (!Array.isArray(subjects)) subjects = [...DEFAULT_SUBJECTS];
 let subjectSets = safeLoad(SETS_KEY, {});
 if (typeof subjectSets !== "object" || subjectSets === null) subjectSets = {};
 
+let subjectSubSets = safeLoad(SUBSETS_KEY, {});
+if (typeof subjectSubSets !== "object" || subjectSubSets === null) subjectSubSets = {};
+
 let decks = safeLoad(STORAGE_KEY, []).map((d) => ({
   ...d,
   subject: d.subject || "General",
   set: d.set || "Uncategorised",
+  subSet: d.subSet || "",
 }));
 
 let hscQuestions = safeLoad(HSC_KEY, []).map((h) => ({
   ...h,
   set: h.set || "Uncategorised",
+  subSet: h.subSet || "",
   type: h.type || "short",
 }));
 
@@ -63,6 +69,7 @@ if (!Array.isArray(reviewHistory)) reviewHistory = [];
 
 let activeSubject = subjects[0] || "Economics";
 let activeSetFilter = "All";
+let activeSubSetFilter = "All";
 let activeSubTab = "essays";
 let openHscSetName = null;
 let editingDeckId = null;
@@ -134,10 +141,17 @@ const subjectStatusBanner = document.getElementById("subjectStatusBanner");
 const newEssayInSubjectBtn = document.getElementById("newEssayInSubjectBtn");
 const subjectEssaysContainer = document.getElementById("subjectEssaysContainer");
 
+// Bottom Sub-set Picker
+const bottomSubSetBar = document.getElementById("bottomSubSetBar");
+const bottomSubSetLabel = document.getElementById("bottomSubSetLabel");
+const subSetFilterBar = document.getElementById("subSetFilterBar");
+const addSubSetBtn = document.getElementById("addSubSetBtn");
+
 // Practice Question Generator & Sets
 const hscGeneratorBox = document.getElementById("hscGeneratorBox");
 const genType = document.getElementById("genType");
 const genSetName = document.getElementById("genSetName");
+const genSubSetName = document.getElementById("genSubSetName");
 const genMarkRangeWrap = document.getElementById("genMarkRangeWrap");
 const genMarkRange = document.getElementById("genMarkRange");
 const genVerbWrap = document.getElementById("genVerbWrap");
@@ -168,6 +182,8 @@ const essayTitleInput = document.getElementById("essayTitle");
 const essaySubjectSelect = document.getElementById("essaySubjectSelect");
 const essaySetSelect = document.getElementById("essaySetSelect");
 const addSetEditorBtn = document.getElementById("addSetEditorBtn");
+const essaySubSetSelect = document.getElementById("essaySubSetSelect");
+const addSubSetEditorBtn = document.getElementById("addSubSetEditorBtn");
 const essayInput = document.getElementById("essayInput");
 const markClozeBtn = document.getElementById("markClozeBtn");
 const saveEssayBtn = document.getElementById("saveEssayBtn");
@@ -235,10 +251,41 @@ function ensureSetExists(subj, setName) {
   return clean;
 }
 
+function subSetKey(subj, setName) {
+  return `${subj}::${setName}`;
+}
+
+function getSubSetsForSet(subj, setName) {
+  const key = subSetKey(subj, setName);
+  if (!Array.isArray(subjectSubSets[key])) subjectSubSets[key] = [];
+  return subjectSubSets[key];
+}
+
+function ensureSubSetExists(subj, setName, subName) {
+  const clean = (subName || "").trim();
+  if (!clean || clean === "All") return "";
+  const list = getSubSetsForSet(subj, setName);
+  if (!list.includes(clean)) list.push(clean);
+  return clean;
+}
+
+function populateSubSetSelect(selectEl, subj, setName, selectedVal) {
+  const list = getSubSetsForSet(subj, setName);
+  selectEl.innerHTML = `<option value="">-- No Sub-set --</option>`;
+  list.forEach((sub) => {
+    const opt = document.createElement("option");
+    opt.value = sub;
+    opt.textContent = sub;
+    if (sub === selectedVal) opt.selected = true;
+    selectEl.appendChild(opt);
+  });
+}
+
 function saveAll() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(decks));
   localStorage.setItem(SUBJECTS_KEY, JSON.stringify(subjects));
   localStorage.setItem(SETS_KEY, JSON.stringify(subjectSets));
+  localStorage.setItem(SUBSETS_KEY, JSON.stringify(subjectSubSets));
   localStorage.setItem(HSC_KEY, JSON.stringify(hscQuestions));
   localStorage.setItem(HISTORY_KEY, JSON.stringify(reviewHistory));
 }
@@ -252,11 +299,13 @@ function clearAllTimers() {
 
 function showView(name) {
   clearAllTimers();
+  document.body.style.overflow = "";
   Object.values(views).forEach((v) => v.classList.remove("active"));
   views[name].classList.add("active");
   if (name === "home") renderHome();
   if (name === "tracker") renderTracker();
   if (name === "subject") renderSubjectWorkspace();
+  renderBottomSubSetBar();
 }
 
 function escapeHTML(str) {
@@ -324,15 +373,97 @@ function groupBySet(items) {
   return map;
 }
 
+// ===== FLOATING BOTTOM SUB-SET BAR =====
+function renderBottomSubSetBar() {
+  const currentSet = openHscSetName || (activeSetFilter !== "All" ? activeSetFilter : null);
+  const inSubjectView = views.subject.classList.contains("active");
+
+  if (!inSubjectView || !currentSet) {
+    bottomSubSetBar.classList.add("hidden");
+    document.body.classList.remove("has-bottom-dock");
+    return;
+  }
+
+  bottomSubSetBar.classList.remove("hidden");
+  document.body.classList.add("has-bottom-dock");
+  bottomSubSetLabel.textContent = `${currentSet} Sub-sets:`;
+
+  const subNames = new Set(getSubSetsForSet(activeSubject, currentSet));
+  decks.filter((d) => d.subject === activeSubject && (d.set || "Uncategorised") === currentSet && d.subSet).forEach((d) => subNames.add(d.subSet));
+  hscQuestions.filter((h) => h.subject === activeSubject && (h.set || "Uncategorised") === currentSet && h.subSet).forEach((h) => subNames.add(h.subSet));
+
+  subSetFilterBar.innerHTML = "";
+
+  const allBtn = document.createElement("button");
+  allBtn.className = `set-pill ${activeSubSetFilter === "All" ? "active" : ""}`;
+  allBtn.textContent = "All";
+  allBtn.addEventListener("click", () => {
+    activeSubSetFilter = "All";
+    renderSubjectWorkspace();
+  });
+  subSetFilterBar.appendChild(allBtn);
+
+  Array.from(subNames).forEach((subName) => {
+    const pill = document.createElement("button");
+    pill.className = `set-pill ${activeSubSetFilter === subName ? "active" : ""}`;
+    pill.innerHTML = `
+      <span>${escapeHTML(subName)}</span>
+      <span class="set-pill-act ren" title="Rename sub-set">&#9998;</span>
+      <span class="set-pill-act del" title="Delete sub-set">&times;</span>
+    `;
+    pill.addEventListener("click", (e) => {
+      if (e.target.classList.contains("ren")) {
+        e.stopPropagation();
+        const next = prompt(`Rename sub-set "${subName}" to:`, subName);
+        if (!next || !next.trim() || next.trim() === subName) return;
+        const trimmed = next.trim();
+        const list = getSubSetsForSet(activeSubject, currentSet);
+        const idx = list.indexOf(subName);
+        if (idx !== -1) list[idx] = trimmed;
+        else list.push(trimmed);
+        decks.forEach((d) => { if (d.subject === activeSubject && d.set === currentSet && d.subSet === subName) d.subSet = trimmed; });
+        hscQuestions.forEach((h) => { if (h.subject === activeSubject && h.set === currentSet && h.subSet === subName) h.subSet = trimmed; });
+        if (activeSubSetFilter === subName) activeSubSetFilter = trimmed;
+        saveAll();
+        renderSubjectWorkspace();
+        return;
+      }
+      if (e.target.classList.contains("del")) {
+        e.stopPropagation();
+        if (!confirm(`Remove sub-set "${subName}"? Items inside will stay in "${currentSet}".`)) return;
+        subjectSubSets[subSetKey(activeSubject, currentSet)] = getSubSetsForSet(activeSubject, currentSet).filter((s) => s !== subName);
+        decks.forEach((d) => { if (d.subject === activeSubject && d.set === currentSet && d.subSet === subName) d.subSet = ""; });
+        hscQuestions.forEach((h) => { if (h.subject === activeSubject && h.set === currentSet && h.subSet === subName) h.subSet = ""; });
+        if (activeSubSetFilter === subName) activeSubSetFilter = "All";
+        saveAll();
+        renderSubjectWorkspace();
+        return;
+      }
+      activeSubSetFilter = subName;
+      renderSubjectWorkspace();
+    });
+    subSetFilterBar.appendChild(pill);
+  });
+}
+
+addSubSetBtn.addEventListener("click", () => {
+  const currentSet = openHscSetName || (activeSetFilter !== "All" ? activeSetFilter : null);
+  if (!currentSet) return;
+  const name = prompt(`Enter a new Sub-set name inside "${currentSet}":`);
+  if (!name || !name.trim()) return;
+  const clean = ensureSubSetExists(activeSubject, currentSet, name);
+  activeSubSetFilter = clean;
+  saveAll();
+  renderSubjectWorkspace();
+});
+
 // ===== GENERATOR TYPE TOGGLE (SHORT ANSWER vs MCQ) =====
 function updateGenTypeUI() {
   const isMcq = genType.value === "mcq";
   genMarkRangeWrap.classList.toggle("hidden", isMcq);
   genVerbWrap.classList.toggle("hidden", isMcq);
   genStimulusWrap.classList.toggle("hidden", isMcq);
-  if (isMcq && parseInt(genCount.value, 10) < 6) {
-    genCount.value = "10";
-  }
+  if (isMcq && parseInt(genCount.value, 10) < 6) genCount.value = "10";
 }
 genType.addEventListener("change", updateGenTypeUI);
 updateGenTypeUI();
@@ -469,6 +600,15 @@ function renameSubject(oldName) {
   subjects = subjects.map((s) => (s === oldName ? trimmed : s));
   subjectSets[trimmed] = subjectSets[oldName] || [];
   delete subjectSets[oldName];
+
+  Object.keys(subjectSubSets).forEach((k) => {
+    if (k.startsWith(`${oldName}::`)) {
+      const setPart = k.slice(oldName.length + 2);
+      subjectSubSets[subSetKey(trimmed, setPart)] = subjectSubSets[k];
+      delete subjectSubSets[k];
+    }
+  });
+
   decks.forEach((d) => { if (d.subject === oldName) d.subject = trimmed; });
   hscQuestions.forEach((h) => { if (h.subject === oldName) h.subject = trimmed; });
   if (activeSubject === oldName) activeSubject = trimmed;
@@ -481,11 +621,13 @@ function deleteSubject(subj) {
   if (!confirm(`Delete "${subj}" and all of its essays and practice questions?`)) return;
   subjects = subjects.filter((s) => s !== subj);
   delete subjectSets[subj];
+  Object.keys(subjectSubSets).forEach((k) => { if (k.startsWith(`${subj}::`)) delete subjectSubSets[k]; });
   decks = decks.filter((d) => d.subject !== subj);
   hscQuestions = hscQuestions.filter((h) => h.subject !== subj);
   if (activeSubject === subj) {
     activeSubject = subjects[0] || "";
     activeSetFilter = "All";
+    activeSubSetFilter = "All";
   }
   saveAll();
   showView("home");
@@ -501,6 +643,12 @@ function renameSet(subj, oldSetName) {
   if (idx !== -1) list[idx] = trimmed;
   else if (!list.includes(trimmed)) list.push(trimmed);
 
+  const oldKey = subSetKey(subj, oldSetName);
+  if (subjectSubSets[oldKey]) {
+    subjectSubSets[subSetKey(subj, trimmed)] = subjectSubSets[oldKey];
+    delete subjectSubSets[oldKey];
+  }
+
   decks.forEach((d) => { if (d.subject === subj && d.set === oldSetName) d.set = trimmed; });
   hscQuestions.forEach((h) => { if (h.subject === subj && h.set === oldSetName) h.set = trimmed; });
   if (activeSetFilter === oldSetName) activeSetFilter = trimmed;
@@ -512,10 +660,11 @@ function renameSet(subj, oldSetName) {
 function deleteSet(subj, setName) {
   if (!confirm(`Remove set "${setName}"? (Items inside will move to "Uncategorised".)`)) return;
   subjectSets[subj] = getSetsForSubject(subj).filter((s) => s !== setName);
-  decks.forEach((d) => { if (d.subject === subj && d.set === setName) d.set = "Uncategorised"; });
-  hscQuestions.forEach((h) => { if (h.subject === subj && h.set === setName) h.set = "Uncategorised"; });
-  if (activeSetFilter === setName) activeSetFilter = "All";
-  if (openHscSetName === setName) openHscSetName = null;
+  delete subjectSubSets[subSetKey(subj, setName)];
+  decks.forEach((d) => { if (d.subject === subj && d.set === setName) { d.set = "Uncategorised"; d.subSet = ""; } });
+  hscQuestions.forEach((h) => { if (h.subject === subj && h.set === setName) { h.set = "Uncategorised"; h.subSet = ""; } });
+  if (activeSetFilter === setName) { activeSetFilter = "All"; activeSubSetFilter = "All"; }
+  if (openHscSetName === setName) { openHscSetName = null; activeSubSetFilter = "All"; }
   saveAll();
   renderSubjectWorkspace();
 }
@@ -549,7 +698,7 @@ clearApiKeyBtn.addEventListener("click", () => {
 });
 
 exportBackupBtn.addEventListener("click", () => {
-  const payload = { subjects, subjectSets, decks, hscQuestions, reviewHistory };
+  const payload = { subjects, subjectSets, subjectSubSets, decks, hscQuestions, reviewHistory };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -570,6 +719,7 @@ importBackupInput.addEventListener("change", (e) => {
       const data = JSON.parse(reader.result);
       if (Array.isArray(data.subjects)) subjects = data.subjects;
       if (data.subjectSets) subjectSets = data.subjectSets;
+      if (data.subjectSubSets) subjectSubSets = data.subjectSubSets;
       if (Array.isArray(data.decks)) decks = data.decks;
       if (Array.isArray(data.hscQuestions)) hscQuestions = data.hscQuestions;
       if (Array.isArray(data.reviewHistory)) reviewHistory = data.reviewHistory;
@@ -645,6 +795,7 @@ function renderHome() {
     card.addEventListener("click", () => {
       activeSubject = subj;
       activeSetFilter = "All";
+      activeSubSetFilter = "All";
       activeSubTab = "essays";
       openHscSetName = null;
       setBanner(subjectStatusBanner, "", "");
@@ -666,6 +817,7 @@ navAddSubjectBtn.addEventListener("click", () => {
   }
   activeSubject = trimmed;
   activeSetFilter = "All";
+  activeSubSetFilter = "All";
   openHscSetName = null;
   showView("subject");
 });
@@ -681,6 +833,7 @@ function switchSubTab(tabName) {
 document.querySelectorAll(".hub-tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     openHscSetName = null;
+    activeSubSetFilter = "All";
     switchSubTab(btn.dataset.subtab);
     renderSubjectWorkspace();
   });
@@ -696,7 +849,12 @@ function renderSetBar() {
   const allBtn = document.createElement("button");
   allBtn.className = `set-pill ${activeSetFilter === "All" ? "active" : ""}`;
   allBtn.textContent = "All Sets";
-  allBtn.addEventListener("click", () => { activeSetFilter = "All"; openHscSetName = null; renderSubjectWorkspace(); });
+  allBtn.addEventListener("click", () => {
+    activeSetFilter = "All";
+    activeSubSetFilter = "All";
+    openHscSetName = null;
+    renderSubjectWorkspace();
+  });
   setFilterBar.appendChild(allBtn);
 
   Array.from(setNames).forEach((setName) => {
@@ -711,6 +869,7 @@ function renderSetBar() {
       if (e.target.classList.contains("ren")) { e.stopPropagation(); renameSet(activeSubject, setName); return; }
       if (e.target.classList.contains("del")) { e.stopPropagation(); deleteSet(activeSubject, setName); return; }
       activeSetFilter = setName;
+      activeSubSetFilter = "All";
       openHscSetName = null;
       renderSubjectWorkspace();
     });
@@ -723,6 +882,7 @@ addSetBtn.addEventListener("click", () => {
   if (!name || !name.trim()) return;
   const clean = ensureSetExists(activeSubject, name);
   activeSetFilter = clean;
+  activeSubSetFilter = "All";
   saveAll();
   renderSubjectWorkspace();
 });
@@ -745,8 +905,14 @@ function renderSubjectWorkspace() {
   subjectWorkspaceTitle.textContent = activeSubject;
   switchSubTab(activeSubTab);
   renderSetBar();
+  renderBottomSubSetBar();
 
-  const matchesSet = (item) => activeSetFilter === "All" || (item.set || "Uncategorised") === activeSetFilter;
+  const matchesSet = (item) => {
+    const setOk = activeSetFilter === "All" || (item.set || "Uncategorised") === activeSetFilter;
+    const subOk = activeSubSetFilter === "All" || (item.subSet || "") === activeSubSetFilter;
+    return setOk && subOk;
+  };
+
   const subjDecks = decks.filter((d) => d.subject === activeSubject && matchesSet(d));
   const subjHsc = hscQuestions.filter((h) => h.subject === activeSubject && matchesSet(h));
 
@@ -754,6 +920,7 @@ function renderSubjectWorkspace() {
   subHscCount.textContent = subjHsc.length;
 
   if (activeSetFilter !== "All") genSetName.value = activeSetFilter;
+  if (activeSubSetFilter !== "All") genSubSetName.value = activeSubSetFilter;
 
   // 1. RENDER ESSAYS
   if (subjDecks.length === 0) {
@@ -782,7 +949,10 @@ function renderSubjectWorkspace() {
         cardEl.className = "deck-card";
         cardEl.innerHTML = `
           <div>
-            <div class="deck-title">${escapeHTML(deck.title)}</div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+              <div class="deck-title" style="margin:0;">${escapeHTML(deck.title)}</div>
+              ${deck.subSet ? `<span class="set-badge">${escapeHTML(deck.subSet)}</span>` : ""}
+            </div>
             <div class="deck-meta">
               <span>${deck.cards.length} paragraph${deck.cards.length === 1 ? "" : "s"}</span>
               <span>&bull;</span>
@@ -863,6 +1033,7 @@ function renderSubjectWorkspace() {
 
         cardEl.querySelector(".open-set-btn").addEventListener("click", () => {
           openHscSetName = setName;
+          activeSubSetFilter = "All";
           renderSubjectWorkspace();
         });
         cardEl.querySelector(".ren-set-btn").addEventListener("click", () => renameSet(activeSubject, setName));
@@ -881,10 +1052,17 @@ function renderSubjectWorkspace() {
 
 function renderActiveHscSet(setName) {
   clearAllTimers();
+  document.body.style.overflow = "";
   activeHscSetTitle.textContent = setName;
-  const items = hscQuestions.filter((h) => h.subject === activeSubject && (h.set || "Uncategorised") === setName);
 
-  if (items.length === 0) {
+  const items = hscQuestions.filter(
+    (h) =>
+      h.subject === activeSubject &&
+      (h.set || "Uncategorised") === setName &&
+      (activeSubSetFilter === "All" || (h.subSet || "") === activeSubSetFilter)
+  );
+
+  if (items.length === 0 && activeSubSetFilter === "All") {
     openHscSetName = null;
     renderSubjectWorkspace();
     return;
@@ -892,7 +1070,6 @@ function renderActiveHscSet(setName) {
 
   const mcqItems = items.filter((i) => i.type === "mcq");
   let mcqCorrect = 0;
-  let mcqAnswered = 0;
 
   if (mcqItems.length > 0) {
     activeHscSetScore.classList.remove("hidden");
@@ -905,6 +1082,11 @@ function renderActiveHscSet(setName) {
 
   hscActiveQuestionsList.innerHTML = "";
 
+  if (items.length === 0) {
+    hscActiveQuestionsList.innerHTML = `<div class="empty-state">No questions in sub-set "${escapeHTML(activeSubSetFilter)}". Pick another sub-set at the bottom or click <strong>All</strong>.</div>`;
+    return;
+  }
+
   items.forEach((q, idx) => {
     // --- RENDER MULTIPLE CHOICE QUESTION ---
     if (q.type === "mcq") {
@@ -915,9 +1097,10 @@ function renderActiveHscSet(setName) {
 
       el.innerHTML = `
         <div class="hsc-item-header">
-          <div style="display:flex; gap:8px; align-items:center;">
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <span class="subject-badge">MCQ #${idx + 1}</span>
             <span class="hsc-marks-badge">1 mark</span>
+            ${q.subSet ? `<span class="set-badge">${escapeHTML(q.subSet)}</span>` : ""}
           </div>
           <button class="btn danger btn-sm del-q-btn">Delete</button>
         </div>
@@ -937,7 +1120,6 @@ function renderActiveHscSet(setName) {
         btn.addEventListener("click", () => {
           if (answered) return;
           answered = true;
-          mcqAnswered++;
           const allBtns = optsWrap.querySelectorAll(".mcq-opt-btn");
           allBtns.forEach((b) => (b.disabled = true));
 
@@ -966,7 +1148,7 @@ function renderActiveHscSet(setName) {
       return;
     }
 
-    // --- RENDER SHORT ANSWER / EXTENDED RESPONSE ---
+    // --- RENDER SHORT ANSWER / EXTENDED RESPONSE (WITH FULL SCREEN) ---
     const markNum = parseInt(String(q.marks).match(/\d+/)?.[0] || "5", 10);
     const defaultSeconds = Math.round(markNum * 1.8 * 60);
     let remaining = defaultSeconds;
@@ -979,11 +1161,13 @@ function renderActiveHscSet(setName) {
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <span class="subject-badge">${escapeHTML(q.verb || "HSC")}</span>
           <span class="hsc-marks-badge">${escapeHTML(q.marks || "5 marks")}</span>
+          ${q.subSet ? `<span class="set-badge">${escapeHTML(q.subSet)}</span>` : ""}
         </div>
         <div class="hsc-timer-bar">
           <span class="timer-display">${formatClock(remaining)}</span>
           <button class="btn secondary btn-sm timer-toggle-btn">Start Timer</button>
           <button class="btn secondary btn-sm timer-reset-btn">Reset</button>
+          <button class="btn ghost-accent btn-sm fullscreen-q-btn" title="Full Screen">&#x26F6; Full Screen</button>
         </div>
       </div>
       ${q.stimulus ? `<div class="hsc-stimulus-box"><div class="hsc-stimulus-label">Stimulus / Extract</div>${escapeHTML(q.stimulus)}</div>` : ""}
@@ -1007,6 +1191,7 @@ function renderActiveHscSet(setName) {
     const timerDisp = el.querySelector(".timer-display");
     const timerBtn = el.querySelector(".timer-toggle-btn");
     const resetBtn = el.querySelector(".timer-reset-btn");
+    const fsBtn = el.querySelector(".fullscreen-q-btn");
     const answerBox = el.querySelector(".hsc-answer-input");
     const wcLabel = el.querySelector(".word-count-label");
     const critEl = el.querySelector(".crit");
@@ -1015,6 +1200,12 @@ function renderActiveHscSet(setName) {
     const toggleScafBtn = el.querySelector(".toggle-scaffold-btn");
     const aiMarkBtn = el.querySelector(".ai-mark-btn");
     const aiFeedbackEl = el.querySelector(".ai-fb");
+
+    fsBtn.addEventListener("click", () => {
+      const isFs = el.classList.toggle("fullscreen-mode");
+      fsBtn.innerHTML = isFs ? "&times; Exit Full Screen" : "&#x26F6; Full Screen";
+      document.body.style.overflow = isFs ? "hidden" : "";
+    });
 
     answerBox.addEventListener("input", () => {
       const words = answerBox.value.trim().split(/\s+/).filter(Boolean).length;
@@ -1066,6 +1257,7 @@ function renderActiveHscSet(setName) {
     });
 
     el.querySelector(".del-hsc-btn").addEventListener("click", () => {
+      document.body.style.overflow = "";
       hscQuestions = hscQuestions.filter((item) => item.id !== q.id);
       saveAll();
       renderActiveHscSet(setName);
@@ -1077,6 +1269,7 @@ function renderActiveHscSet(setName) {
 
 backToHscSetsBtn.addEventListener("click", () => {
   openHscSetName = null;
+  activeSubSetFilter = "All";
   renderSubjectWorkspace();
 });
 
@@ -1161,7 +1354,7 @@ async function callGeminiJSON(promptText) {
 }
 
 generateHscBtn.addEventListener("click", async () => {
-  const qType = genType.value; // "short" | "mcq"
+  const qType = genType.value;
   const markRange = genMarkRange.value;
   const verb = genVerb.value;
   const difficulty = genDifficulty.value;
@@ -1173,6 +1366,11 @@ generateHscBtn.addEventListener("click", async () => {
   const defaultLabel = qType === "mcq" ? `${focus || activeSubject} MCQs` : (focus || activeSubject);
   const rawSetName = genSetName.value.trim() || (activeSetFilter !== "All" ? activeSetFilter : defaultLabel);
   const setName = ensureSetExists(activeSubject, rawSetName);
+  const subSetName = ensureSubSetExists(
+    activeSubject,
+    setName,
+    genSubSetName.value || (activeSubSetFilter !== "All" ? activeSubSetFilter : "")
+  );
 
   const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
   setBanner(subjectStatusBanner, "info", hasKey ? `Generating ${qType === "mcq" ? "Multiple Choice" : "Short Answer"} set with Gemini AI...` : "Generating set (Offline Mode)...");
@@ -1189,11 +1387,7 @@ Create exactly ${count} challenging HSC-style Multiple Choice Questions (${diffi
 ${focus ? `- Topic Focus: ${focus}` : ""}
 ${contextNotes ? `\nBase the questions strictly on these notes:\n${contextNotes.slice(0, 16000)}` : `\nBase the questions on the NSW Year 12 HSC ${activeSubject} syllabus.`}
 
-Return ONLY a JSON array of objects with keys:
-- "question" (string)
-- "options" (array of exactly 4 plausible strings, without A/B/C/D prefixes)
-- "correctIndex" (integer 0, 1, 2, or 3)
-- "explanation" (concise 1-2 sentence Band 6 explanation of why the answer is correct).`
+Return ONLY a JSON array of objects with keys: "question", "options" (array of 4 strings), "correctIndex" (0-3), and "explanation".`
           : `You are a senior NSW HSC exam writer for ${activeSubject}.
 Create exactly ${count} highly realistic, rigorous HSC exam practice questions.
 - Mark range: ${markRange}
@@ -1203,7 +1397,7 @@ Create exactly ${count} highly realistic, rigorous HSC exam practice questions.
 ${focus ? `- Topic / Syllabus Focus: ${focus}` : ""}
 ${contextNotes ? `\nBase the questions on these notes:\n${contextNotes.slice(0, 15000)}` : `\nBase the questions on the NSW Year 12 HSC ${activeSubject} syllabus.`}
 
-Return ONLY a JSON array of objects with keys: "verb", "marks" (e.g. "6 marks"), "stimulus", "question", "scaffold" (Band 6 response plan), and "criteria" (NESA-style marking rubric broken down by mark bands).`;
+Return ONLY a JSON array of objects with keys: "verb", "marks", "stimulus", "question", "scaffold", and "criteria".`;
 
       results = await callGeminiJSON(promptText);
       if (Array.isArray(results) && results.length > 0) usedAI = true;
@@ -1212,7 +1406,6 @@ Return ONLY a JSON array of objects with keys: "verb", "marks" (e.g. "6 marks"),
     }
   }
 
-  // Offline Fallbacks
   if (!results) {
     if (qType === "mcq") {
       const lines = contextNotes.split(/\n+/).map((l) => l.trim()).filter((l) => l.includes(":") && l.length > 12);
@@ -1234,7 +1427,7 @@ Return ONLY a JSON array of objects with keys: "verb", "marks" (e.g. "6 marks"),
           });
         } else {
           results.push({
-            question: `Sample HSC MCQ #${i + 1} for ${focus || activeSubject} (Add a Gemini API key in Settings for tailored AI MCQs from your notes).`,
+            question: `Sample HSC MCQ #${i + 1} for ${focus || activeSubject} (Add a Gemini API key in Settings for tailored AI MCQs).`,
             options: ["Key syllabus concept A", "Key syllabus concept B", "Key syllabus concept C", "Key syllabus concept D"],
             correctIndex: 0,
             explanation: "Connect a free Gemini API key in AI Settings to generate real HSC multiple choice questions from any notes.",
@@ -1266,6 +1459,7 @@ Return ONLY a JSON array of objects with keys: "verb", "marks" (e.g. "6 marks"),
         id: `${Date.now()}_${idx}`,
         subject: activeSubject,
         set: setName,
+        subSet: subSetName,
         type: "mcq",
         question: item.question,
         options: Array.isArray(item.options) ? item.options.slice(0, 4) : ["Option A", "Option B", "Option C", "Option D"],
@@ -1277,6 +1471,7 @@ Return ONLY a JSON array of objects with keys: "verb", "marks" (e.g. "6 marks"),
         id: `${Date.now()}_${idx}`,
         subject: activeSubject,
         set: setName,
+        subSet: subSetName,
         type: "short",
         verb: item.verb || "HSC",
         marks: item.marks || "6 marks",
@@ -1290,8 +1485,9 @@ Return ONLY a JSON array of objects with keys: "verb", "marks" (e.g. "6 marks"),
 
   saveAll();
   openHscSetName = setName;
+  activeSubSetFilter = subSetName || "All";
   renderSubjectWorkspace();
-  setBanner(subjectStatusBanner, "success", `Created ${results.length} ${qType === "mcq" ? "MCQs" : "Short Answer questions"} in set "${escapeHTML(setName)}" (${usedAI ? "Gemini AI" : "Offline Mode"}).`);
+  setBanner(subjectStatusBanner, "success", `Created ${results.length} ${qType === "mcq" ? "MCQs" : "Short Answer questions"} in "${escapeHTML(setName)}" (${usedAI ? "Gemini AI" : "Offline Mode"}).`);
 });
 
 // ===== ESSAY EDITOR =====
@@ -1313,7 +1509,9 @@ function openEditor(deckId = null) {
     essayTitleInput.value = deck.title;
     essayInput.value = deck.cards.map((c) => c.text).join("\n\n");
     essaySubjectSelect.value = deck.subject;
-    populateSetSelect(essaySetSelect, deck.subject, deck.set || "Uncategorised");
+    const setN = deck.set || "Uncategorised";
+    populateSetSelect(essaySetSelect, deck.subject, setN);
+    populateSubSetSelect(essaySubSetSelect, deck.subject, setN, deck.subSet || "");
   } else {
     editorHeading.textContent = "New Essay";
     essayTitleInput.value = "";
@@ -1321,12 +1519,20 @@ function openEditor(deckId = null) {
     essaySubjectSelect.value = activeSubject;
     const defaultSet = activeSetFilter !== "All" ? activeSetFilter : (getSetsForSubject(activeSubject)[0] || "Uncategorised");
     populateSetSelect(essaySetSelect, activeSubject, defaultSet);
+    populateSubSetSelect(essaySubSetSelect, activeSubject, defaultSet, activeSubSetFilter !== "All" ? activeSubSetFilter : "");
   }
 
   showView("editor");
 }
 
-essaySubjectSelect.addEventListener("change", () => populateSetSelect(essaySetSelect, essaySubjectSelect.value, "Uncategorised"));
+essaySubjectSelect.addEventListener("change", () => {
+  populateSetSelect(essaySetSelect, essaySubjectSelect.value, "Uncategorised");
+  populateSubSetSelect(essaySubSetSelect, essaySubjectSelect.value, essaySetSelect.value, "");
+});
+
+essaySetSelect.addEventListener("change", () => {
+  populateSubSetSelect(essaySubSetSelect, essaySubjectSelect.value, essaySetSelect.value, "");
+});
 
 addSetEditorBtn.addEventListener("click", () => {
   const subj = essaySubjectSelect.value;
@@ -1335,6 +1541,17 @@ addSetEditorBtn.addEventListener("click", () => {
   const clean = ensureSetExists(subj, name);
   saveAll();
   populateSetSelect(essaySetSelect, subj, clean);
+  populateSubSetSelect(essaySubSetSelect, subj, clean, "");
+});
+
+addSubSetEditorBtn.addEventListener("click", () => {
+  const subj = essaySubjectSelect.value;
+  const setN = essaySetSelect.value;
+  const name = prompt(`Enter a new Sub-set name inside "${setN}":`);
+  if (!name || !name.trim()) return;
+  const clean = ensureSubSetExists(subj, setN, name);
+  saveAll();
+  populateSubSetSelect(essaySubSetSelect, subj, setN, clean);
 });
 
 newEssayInSubjectBtn.addEventListener("click", () => openEditor(null));
@@ -1366,6 +1583,7 @@ saveEssayBtn.addEventListener("click", () => {
   const title = essayTitleInput.value.trim() || "Untitled Essay";
   const subject = essaySubjectSelect.value || activeSubject;
   const setName = ensureSetExists(subject, essaySetSelect.value);
+  const subSetName = ensureSubSetExists(subject, setName, essaySubSetSelect.value);
   const rawParagraphs = essayInput.value.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 
   if (rawParagraphs.length === 0) {
@@ -1379,6 +1597,7 @@ saveEssayBtn.addEventListener("click", () => {
     deck.title = title;
     deck.subject = subject;
     deck.set = setName;
+    deck.subSet = subSetName;
     deck.cards = rawParagraphs.map((text, idx) => {
       const existing = deck.cards.find((c) => c.text === text);
       return existing || { id: `${Date.now()}_${idx}`, text, interval: 0, ease: 2.5, reps: 0, due: Date.now() };
@@ -1389,6 +1608,7 @@ saveEssayBtn.addEventListener("click", () => {
       title,
       subject,
       set: setName,
+      subSet: subSetName,
       cards: rawParagraphs.map((text, idx) => ({
         id: `${Date.now()}_${idx}`,
         text,
@@ -1412,7 +1632,7 @@ function startStudy(deckId, dueOnly) {
   if (!deck) return;
   activeDeckId = deckId;
   studyDeckSubject.textContent = deck.subject || "General";
-  studyDeckSet.textContent = deck.set || "Uncategorised";
+  studyDeckSet.textContent = deck.subSet ? `${deck.set} / ${deck.subSet}` : (deck.set || "Uncategorised");
   studyDeckTitle.textContent = deck.title;
   const now = Date.now();
   const matchingCards = dueOnly ? deck.cards.filter((c) => c.due <= now) : [...deck.cards];
@@ -1818,6 +2038,19 @@ document.querySelectorAll("#flashcardBox .srs-btn").forEach((btn) => {
     saveAll();
     loadNextCard();
   });
+});
+
+// ===== ESC KEY TO EXIT FULL SCREEN =====
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const activeFs = document.querySelector(".hsc-item.fullscreen-mode");
+    if (activeFs) {
+      activeFs.classList.remove("fullscreen-mode");
+      const btn = activeFs.querySelector(".fullscreen-q-btn");
+      if (btn) btn.innerHTML = "&#x26F6; Full Screen";
+      document.body.style.overflow = "";
+    }
+  }
 });
 
 // ===== NAVIGATION LISTENERS =====
