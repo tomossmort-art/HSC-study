@@ -13,7 +13,7 @@ if (typeof pdfjsLib !== "undefined") {
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-// ===== STORAGE KEYS (Preserves all existing user data) =====
+// ===== STORAGE KEYS (Preserves all existing data) =====
 const STORAGE_KEY = "essay_memoriser_srs_v2";
 const SUBJECTS_KEY = "essay_memoriser_subjects_v1";
 const SETS_KEY = "essay_memoriser_sets_v1";
@@ -253,8 +253,23 @@ const timeHard = document.getElementById("timeHard");
 const timeGood = document.getElementById("timeGood");
 const timeEasy = document.getElementById("timeEasy");
 
-// ===== VOICE DICTATION HELPER =====
+// ===== VOICE DICTATION =====
 let activeRecognition = null;
+let activeDictateBtn = null;
+
+function stopDictation() {
+  if (activeRecognition) {
+    const prev = activeRecognition;
+    activeRecognition = null;
+    try { prev.stop(); } catch {}
+  }
+  if (activeDictateBtn) {
+    activeDictateBtn.classList.remove("recording");
+    activeDictateBtn.innerHTML = "&#127908; Dictate";
+    activeDictateBtn = null;
+  }
+}
+
 function attachDictation(btn, targetTextarea) {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRec) {
@@ -263,18 +278,20 @@ function attachDictation(btn, targetTextarea) {
     return;
   }
   btn.addEventListener("click", () => {
-    if (activeRecognition && btn.classList.contains("recording")) {
-      activeRecognition.stop();
+    if (activeDictateBtn === btn) {
+      stopDictation();
       return;
     }
-    if (activeRecognition) activeRecognition.stop();
+    stopDictation();
     const rec = new SpeechRec();
     rec.lang = "en-AU";
     rec.continuous = true;
     rec.interimResults = false;
     activeRecognition = rec;
+    activeDictateBtn = btn;
     btn.classList.add("recording");
     btn.innerHTML = "&#9632; Stop";
+
     rec.onresult = (e) => {
       let transcript = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -286,9 +303,7 @@ function attachDictation(btn, targetTextarea) {
       }
     };
     rec.onend = () => {
-      btn.classList.remove("recording");
-      btn.innerHTML = "&#127908; Dictate";
-      if (activeRecognition === rec) activeRecognition = null;
+      if (activeRecognition === rec) stopDictation();
     };
     rec.start();
   });
@@ -354,7 +369,7 @@ function clearAllTimers() {
 
 function showView(name) {
   clearAllTimers();
-  if (activeRecognition) activeRecognition.stop();
+  stopDictation();
   document.body.style.overflow = "";
   Object.values(views).forEach((v) => v.classList.remove("active"));
   views[name].classList.add("active");
@@ -715,7 +730,7 @@ importBackupInput.addEventListener("change", (e) => {
       saveAll();
       settingsStatus.textContent = "Restored.";
       settingsStatus.style.color = "var(--success)";
-      renderHome();
+      showView("home");
     } catch {
       settingsStatus.textContent = "Invalid backup file.";
       settingsStatus.style.color = "var(--scarlet)";
@@ -753,7 +768,7 @@ function renderHome() {
     card.innerHTML = `
       <div class="pillar-top">
         <div class="pillar-name">${escapeHTML(subj)}</div>
-        <div class="title-row" style="gap:4px;">
+        <div class="pillar-badges">
           <span class="due-pill ${dueCount === 0 ? "clear" : ""}">${dueCount} due</span>
           <button class="icon-btn rename-subj-btn" title="Rename">&#9998;</button>
           <button class="icon-btn del del-subj-btn" title="Delete">&times;</button>
@@ -986,6 +1001,7 @@ startBlindDrillBtn.addEventListener("click", () => {
 
 function renderActiveHscSet(setName) {
   clearAllTimers();
+  stopDictation();
   document.body.style.overflow = "";
   activeHscSetTitle.textContent = isBlindDrillMode ? "Mixed Blind Drill (Topics Hidden)" : setName;
   renameActiveHscSetBtn.classList.toggle("hidden", isBlindDrillMode);
@@ -1246,7 +1262,9 @@ genContextFile.addEventListener("change", async (e) => {
 
 // ===== GEMINI API & GENERATOR =====
 async function callGeminiText(promptText) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getApiModel())}:generateContent?key=${encodeURIComponent(localStorage.getItem(API_KEY_STORAGE))}`;
+  const key = localStorage.getItem(API_KEY_STORAGE);
+  if (!key) throw new Error("NO_KEY");
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getApiModel())}:generateContent?key=${encodeURIComponent(key)}`;
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] }) });
   if (!res.ok) throw new Error(`API ${res.status}`);
   return (await res.json()).candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -1395,7 +1413,7 @@ autoClozeBtn.addEventListener("click", async () => {
   const raw = essayInput.value.replace(/\{\{|\}\}/g, "").trim();
   if (!raw) { saveStatus.textContent = "Paste your essay first."; saveStatus.style.color = "var(--scarlet)"; return; }
   if (localStorage.getItem(API_KEY_STORAGE)) {
-    saveStatus.textContent = "Auto-tagging key quotes, stats & terms..."; saveStatus.style.color = "var(--stone-light)";
+    saveStatus.textContent = "Auto-tagging key quotes, stats & terms..."; saveStatus.style.color = "var(--stone)";
     try {
       const res = await callGeminiText(`Wrap ONLY the 3-5 highest-value memorisation targets per paragraph (quotes, stats, dates, legislation, key terms) in {{double braces}}. Do not change any words or paragraph breaks. Return ONLY the text.\n\n${raw}`);
       if (res && res.includes("{{")) { essayInput.value = res.trim(); saveStatus.textContent = "Auto-Cloze applied."; saveStatus.style.color = "var(--success)"; return; }
@@ -1484,7 +1502,7 @@ function updateClozeToolbarUI() {
 function renderClozeDisplay() {
   if (!currentCard) return;
   if (!currentClozeItems.length) {
-    clozeDisplay.innerHTML = `<p>${escapeHTML(currentCard.text)}</p><p class="muted" style="margin-top:12px; font-family:Inter,sans-serif;">No {{cloze}} blanks — try Blocks, First-Letter, Vanishing, or Adapt.</p>`;
+    clozeDisplay.innerHTML = `${escapeHTML(currentCard.text)}\n\n<span class="muted" style="font-family:Inter,sans-serif;">No {{cloze}} blanks — try Blocks, First-Letter, Vanishing, or Adapt.</span>`;
     return;
   }
   let idx = 0;
@@ -1500,7 +1518,7 @@ function renderClozeDisplay() {
     if (item.status === "revealed") return `<span class="cloze-revealed" style="cursor:pointer" data-jump="${i}">${ans}</span>`;
     return `<span class="cloze-masked" data-jump="${i}">[#${i + 1}]</span>`;
   });
-  clozeDisplay.innerHTML = `<p>${html}</p>`;
+  clozeDisplay.innerHTML = html;
   const inputs = clozeDisplay.querySelectorAll(".cloze-input");
   inputs.forEach((inp) => {
     const i = parseInt(inp.dataset.idx, 10);
@@ -1524,18 +1542,24 @@ function checkCloze() {
   const lenient = lenientModeCheckbox.checked;
   if (clozeSubMode === "one") {
     const item = currentClozeItems[activeClozeIdx];
+    if (item.status === "revealed") return;
     const ok = normalizeText(item.userValue, lenient) === normalizeText(item.answer, lenient);
     item.status = ok ? "correct" : "incorrect";
     setBanner(clozeFeedbackBanner, ok ? "success" : "error", ok ? `&#10003; ${escapeHTML(item.answer)}` : `&#10007; ${escapeHTML(item.answer)}`);
   } else {
-    let okCount = 0;
+    let okCount = 0, gradedCount = 0;
     currentClozeItems.forEach((item) => {
       if (item.status === "revealed") return;
+      gradedCount++;
       const ok = normalizeText(item.userValue, lenient) === normalizeText(item.answer, lenient);
       item.status = ok ? "correct" : "incorrect";
       if (ok) okCount++;
     });
-    setBanner(clozeFeedbackBanner, okCount === currentClozeItems.length ? "success" : "error", `${okCount} / ${currentClozeItems.length} correct.`);
+    if (gradedCount === 0) {
+      setBanner(clozeFeedbackBanner, "info", "All blanks are revealed. Click Reset to try again.");
+    } else {
+      setBanner(clozeFeedbackBanner, okCount === gradedCount ? "success" : "error", `${okCount} / ${gradedCount} correct.`);
+    }
   }
   renderClozeDisplay();
 }
