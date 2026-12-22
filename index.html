@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
@@ -207,8 +207,14 @@
                 </select>
               </div>
               <div class="field full">
-                <label for="genFocus">Syllabus Focus (Optional)</label>
-                <input type="text" id="genFocus" placeholder="e.g. Monetary policy &amp; inflation, Human Experiences..." />
+                <div class="label-row">
+                  <label for="genFocus">Target Focus / Concept Steering (Optional)</label>
+                  <label class="chk-lbl" id="genSubtleFocusWrap" style="margin-left:0;">
+                    <input type="checkbox" id="genSubtleFocus" checked />
+                    Keep focus implicit (don't paste it into the question)
+                  </label>
+                </div>
+                <input type="text" id="genFocus" placeholder="e.g. transmission mechanism &amp; inflation lag, R2P limits, motif of silence..." />
               </div>
               <div class="field full">
                 <div class="label-row">
@@ -458,7 +464,7 @@
         <h2 class="serif-h3">Settings &amp; Backup</h2>
         <button id="closeSettingsBtn" class="btn ghost btn-sm">Close</button>
       </div>
-      <p class="hint">Add a free Gemini API key from Google AI Studio for Band 6 generation, hints, auto-cloze, and marking.</p>
+      <p class="hint">Add a free Gemini API key from Google AI Studio for Band 6 generation, handwritten photo marking, hints, and auto-cloze.</p>
       <div class="field" style="margin-bottom:12px;">
         <label for="apiKeyInput">Gemini API Key</label>
         <input type="password" id="apiKeyInput" placeholder="AIzaSy..." />
@@ -483,6 +489,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=3"></script>
+  <script src="script.js?v=4"></script>
 </body>
 </html>
