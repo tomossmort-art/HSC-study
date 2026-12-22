@@ -740,7 +740,7 @@ importBackupInput.addEventListener("change", (e) => {
   e.target.value = "";
 });
 
-// ===== HOME =====
+// ===== REDESIGNED INDEX HOMEPAGE =====
 function renderHome() {
   const now = Date.now();
   let totalDue = 0;
@@ -752,46 +752,42 @@ function renderHome() {
 
   subjectPillarsGrid.innerHTML = "";
   if (!subjects.length) {
-    subjectPillarsGrid.innerHTML = `<div class="empty-state">No subjects yet. Click <strong>+ Subject</strong> above to begin.</div>`;
+    subjectPillarsGrid.innerHTML = `<div class="empty-state" style="margin-top:18px;">No subjects yet. Click <strong>+ Subject</strong> above to begin.</div>`;
     return;
   }
 
-  subjects.forEach((subj) => {
+  subjects.forEach((subj, idx) => {
     const subjDecks = decks.filter((d) => d.subject === subj);
     const subjHsc = hscQuestions.filter((h) => h.subject === subj);
-    const setCount = getSetsForSubject(subj).length;
     let dueCount = 0;
     subjDecks.forEach((d) => { dueCount += d.cards.filter((c) => c.due <= now).length; });
 
-    const card = document.createElement("div");
-    card.className = "pillar-card";
-    card.innerHTML = `
-      <div class="pillar-top">
-        <div class="pillar-name">${escapeHTML(subj)}</div>
-        <div class="pillar-badges">
-          <span class="due-pill ${dueCount === 0 ? "clear" : ""}">${dueCount} due</span>
+    const row = document.createElement("div");
+    row.className = "subject-row";
+    row.innerHTML = `
+      <div class="subject-row-left">
+        <span class="row-num">${String(idx + 1).padStart(2, "0")}</span>
+        <span class="row-title">${escapeHTML(subj)}</span>
+      </div>
+      <div class="subject-row-right">
+        <span class="row-meta">${subjDecks.length}e &middot; ${subjHsc.length}q</span>
+        <span class="due-pill ${dueCount === 0 ? "clear" : ""}">${dueCount} due</span>
+        <div class="row-actions">
           <button class="icon-btn rename-subj-btn" title="Rename">&#9998;</button>
           <button class="icon-btn del del-subj-btn" title="Delete">&times;</button>
         </div>
-      </div>
-      <div class="pillar-meta">
-        <span>${subjDecks.length} essay${subjDecks.length === 1 ? "" : "s"}</span>
-        <span>&middot;</span>
-        <span>${subjHsc.length} question${subjHsc.length === 1 ? "" : "s"}</span>
-      </div>
-      <div class="pillar-foot">
-        <span>${setCount} set${setCount === 1 ? "" : "s"}</span>
-        <span>&rarr;</span>
+        <span class="row-arrow">&rarr;</span>
       </div>
     `;
-    card.querySelector(".rename-subj-btn").addEventListener("click", (e) => { e.stopPropagation(); renameSubject(subj); });
-    card.querySelector(".del-subj-btn").addEventListener("click", (e) => { e.stopPropagation(); deleteSubject(subj); });
-    card.addEventListener("click", () => {
+
+    row.querySelector(".rename-subj-btn").addEventListener("click", (e) => { e.stopPropagation(); renameSubject(subj); });
+    row.querySelector(".del-subj-btn").addEventListener("click", (e) => { e.stopPropagation(); deleteSubject(subj); });
+    row.addEventListener("click", () => {
       activeSubject = subj; activeSetFilter = "All"; activeSubSetFilter = "All"; activeSubTab = "essays"; openHscSetName = null; isBlindDrillMode = false;
       setBanner(subjectStatusBanner, "", "");
       showView("subject");
     });
-    subjectPillarsGrid.appendChild(card);
+    subjectPillarsGrid.appendChild(row);
   });
 }
 
@@ -1413,7 +1409,7 @@ autoClozeBtn.addEventListener("click", async () => {
   const raw = essayInput.value.replace(/\{\{|\}\}/g, "").trim();
   if (!raw) { saveStatus.textContent = "Paste your essay first."; saveStatus.style.color = "var(--scarlet)"; return; }
   if (localStorage.getItem(API_KEY_STORAGE)) {
-    saveStatus.textContent = "Auto-tagging key quotes, stats & terms..."; saveStatus.style.color = "var(--stone)";
+    saveStatus.textContent = "Auto-tagging key quotes, stats & terms..."; saveStatus.style.color = "var(--text-soft)";
     try {
       const res = await callGeminiText(`Wrap ONLY the 3-5 highest-value memorisation targets per paragraph (quotes, stats, dates, legislation, key terms) in {{double braces}}. Do not change any words or paragraph breaks. Return ONLY the text.\n\n${raw}`);
       if (res && res.includes("{{")) { essayInput.value = res.trim(); saveStatus.textContent = "Auto-Cloze applied."; saveStatus.style.color = "var(--success)"; return; }
