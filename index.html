@@ -7,12 +7,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=2" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
   <div class="page-wrap">
-    <!-- MINIMAL TOP BAR -->
+    <!-- TOP BAR -->
     <header class="top-bar">
       <div class="brand" id="homeBrandBtn">
         <span class="brand-dot"></span>
@@ -113,7 +113,7 @@
         <button id="addSetBtn" class="btn ghost btn-sm">+ Set</button>
       </div>
 
-      <!-- 2 QUIET TABS -->
+      <!-- 2 TABS -->
       <div class="tabs">
         <button class="tab-btn active" data-subtab="essays">
           i) Essays <span class="tab-count" id="subEssayCount">0</span>
@@ -136,7 +136,6 @@
 
       <!-- TAB 2: PRACTICE SETS -->
       <div id="subTabPractice" class="tab-panel">
-        <!-- OVERVIEW MODE -->
         <div id="hscSetsOverview">
           <div class="toolbar">
             <span class="muted">Timed NESA questions, reasoning hints &amp; interleaved recall.</span>
@@ -223,7 +222,7 @@
               <div class="field full">
                 <div class="label-row">
                   <label for="genContextNotes">Notes or PDF (Optional)</label>
-                  <label class="btn ghost btn-sm file-btn">
+                  <label class="btn ghost btn-sm">
                     Load PDF / .txt
                     <input type="file" id="genContextFile" accept=".pdf,.txt,.md" hidden />
                   </label>
@@ -484,7 +483,7 @@
       <hr class="divider" />
       <div class="btn-group">
         <button id="exportBackupBtn" class="btn secondary btn-sm">Export JSON</button>
-        <label class="btn ghost btn-sm file-btn">
+        <label class="btn ghost btn-sm">
           Import JSON
           <input type="file" id="importBackupInput" accept=".json" hidden />
         </label>
@@ -493,6 +492,6 @@
     </div>
   </div>
 
-  <script src="script.js"></script>
+  <script src="script.js?v=2"></script>
 </body>
 </html>
