@@ -13,17 +13,13 @@ if (typeof pdfjsLib !== "undefined") {
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-// ===== STORAGE KEYS (Preserves all existing user data) =====
+// ===== STORAGE KEYS & STATE (Preserves all existing data) =====
 const STORAGE_KEY = "essay_memoriser_srs_v2";
 const SUBJECTS_KEY = "essay_memoriser_subjects_v1";
 const SETS_KEY = "essay_memoriser_sets_v1";
 const SUBSETS_KEY = "essay_memoriser_subsets_v1";
 const HSC_KEY = "essay_memoriser_hsc_v1";
 const HISTORY_KEY = "essay_memoriser_history_v1";
-const NB_LINKS_KEY = "essay_memoriser_nb_links_v1";
-const SYLLABUS_KEY = "essay_memoriser_syllabus_v1";
-const MISTAKES_KEY = "essay_memoriser_mistakes_v1";
-const THEME_KEY = "essay_memoriser_theme_v1";
 const API_KEY_STORAGE = "essay_memoriser_gemini_key";
 const API_MODEL_STORAGE = "essay_memoriser_gemini_model";
 const DEFAULT_MODEL = "gemini-2.5-flash";
@@ -72,19 +68,6 @@ let hscQuestions = safeLoad(HSC_KEY, []).map((h) => ({
 let reviewHistory = safeLoad(HISTORY_KEY, []);
 if (!Array.isArray(reviewHistory)) reviewHistory = [];
 
-let notebookLinks = safeLoad(NB_LINKS_KEY, {});
-if (typeof notebookLinks !== "object" || notebookLinks === null) notebookLinks = {};
-
-let syllabusDots = safeLoad(SYLLABUS_KEY, []);
-if (!Array.isArray(syllabusDots)) syllabusDots = [];
-
-let mistakeLog = safeLoad(MISTAKES_KEY, []);
-if (!Array.isArray(mistakeLog)) mistakeLog = [];
-
-let activeTheme = localStorage.getItem(THEME_KEY) || "harness-dark";
-document.documentElement.setAttribute("data-theme", activeTheme);
-
-// UI State
 let activeSubject = subjects[0] || "Economics";
 let activeSetFilter = "All";
 let activeSubSetFilter = "All";
@@ -93,10 +76,6 @@ let openHscSetName = null;
 let drillMissedOnly = false;
 let missedMcqIds = new Set();
 let editingDeckId = null;
-
-// Focus Timer State
-let focusRemaining = 1500;
-let focusInterval = null;
 
 // Essay Study State
 let activeDeckId = null;
@@ -122,32 +101,12 @@ const views = {
   study: document.getElementById("studyView"),
 };
 
-const sidebar = document.getElementById("sidebar");
-const sidebarBackdrop = document.getElementById("sidebarBackdrop");
-const openSidebarBtn = document.getElementById("openSidebarBtn");
-const closeSidebarBtn = document.getElementById("closeSidebarBtn");
-const sidebarSubjectsList = document.getElementById("sidebarSubjectsList");
-const sidebarDueBadge = document.getElementById("sidebarDueBadge");
-const aiStatusDot = document.getElementById("aiStatusDot");
-const aiStatusText = document.getElementById("aiStatusText");
-const topbarBreadcrumb = document.getElementById("topbarBreadcrumb");
-const topStreakStat = document.getElementById("topStreakStat");
-const topDueStat = document.getElementById("topDueStat");
-
-// Focus Timer
-const focusPresetSelect = document.getElementById("focusPresetSelect");
-const focusTimerDisplay = document.getElementById("focusTimerDisplay");
-const focusTimerToggleBtn = document.getElementById("focusTimerToggleBtn");
-const focusTimerResetBtn = document.getElementById("focusTimerResetBtn");
-
 const homeBrandBtn = document.getElementById("homeBrandBtn");
 const navHomeBtn = document.getElementById("navHomeBtn");
 const navTrackerBtn = document.getElementById("navTrackerBtn");
 const navSettingsBtn = document.getElementById("navSettingsBtn");
 const navAddSubjectBtn = document.getElementById("navAddSubjectBtn");
-const heroAddSubjectBtn = document.getElementById("heroAddSubjectBtn");
 
-// Settings
 const settingsModal = document.getElementById("settingsModal");
 const closeSettingsBtn = document.getElementById("closeSettingsBtn");
 const apiKeyInput = document.getElementById("apiKeyInput");
@@ -158,14 +117,11 @@ const exportBackupBtn = document.getElementById("exportBackupBtn");
 const importBackupInput = document.getElementById("importBackupInput");
 const settingsStatus = document.getElementById("settingsStatus");
 
-// Home
 const subjectPillarsGrid = document.getElementById("subjectPillarsGrid");
 const totalDueStat = document.getElementById("totalDueStat");
 const homeRetentionStat = document.getElementById("homeRetentionStat");
 const homeStreakStat = document.getElementById("homeStreakStat");
-const homeMistakesStat = document.getElementById("homeMistakesStat");
 
-// Tracker
 const backFromTrackerBtn = document.getElementById("backFromTrackerBtn");
 const trackerRetentionVal = document.getElementById("trackerRetentionVal");
 const trackerStreakVal = document.getElementById("trackerStreakVal");
@@ -174,37 +130,23 @@ const trackerTotalReviewsVal = document.getElementById("trackerTotalReviewsVal")
 const trackerSubjectFilter = document.getElementById("trackerSubjectFilter");
 const trackerScheduleList = document.getElementById("trackerScheduleList");
 
-// Subject Workspace
 const subjectWorkspaceTitle = document.getElementById("subjectWorkspaceTitle");
 const renameSubjectBtn = document.getElementById("renameSubjectBtn");
 const deleteSubjectBtn = document.getElementById("deleteSubjectBtn");
 const backToPillarsBtn = document.getElementById("backToPillarsBtn");
-const openNotebookBtn = document.getElementById("openNotebookBtn");
-const setNotebookUrlBtn = document.getElementById("setNotebookUrlBtn");
 const setFilterBar = document.getElementById("setFilterBar");
 const addSetBtn = document.getElementById("addSetBtn");
 const subEssayCount = document.getElementById("subEssayCount");
 const subHscCount = document.getElementById("subHscCount");
-const subMistakeCount = document.getElementById("subMistakeCount");
 const subjectStatusBanner = document.getElementById("subjectStatusBanner");
 const newEssayInSubjectBtn = document.getElementById("newEssayInSubjectBtn");
 const subjectEssaysContainer = document.getElementById("subjectEssaysContainer");
 
-// Syllabus & Mistake Log
-const syllabusDotInput = document.getElementById("syllabusDotInput");
-const addSyllabusDotBtn = document.getElementById("addSyllabusDotBtn");
-const syllabusList = document.getElementById("syllabusList");
-const mistakeInput = document.getElementById("mistakeInput");
-const addMistakeBtn = document.getElementById("addMistakeBtn");
-const mistakesList = document.getElementById("mistakesList");
-
-// Bottom Sub-set Picker
 const bottomSubSetBar = document.getElementById("bottomSubSetBar");
 const bottomSubSetLabel = document.getElementById("bottomSubSetLabel");
 const subSetFilterBar = document.getElementById("subSetFilterBar");
 const addSubSetBtn = document.getElementById("addSubSetBtn");
 
-// Practice Generator & Sets
 const hscGeneratorBox = document.getElementById("hscGeneratorBox");
 const genType = document.getElementById("genType");
 const genSetName = document.getElementById("genSetName");
@@ -232,7 +174,6 @@ const renameActiveHscSetBtn = document.getElementById("renameActiveHscSetBtn");
 const resetMcqSetBtn = document.getElementById("resetMcqSetBtn");
 const hscActiveQuestionsList = document.getElementById("hscActiveQuestionsList");
 
-// Essay Editor
 const editorHeading = document.getElementById("editorHeading");
 const cancelEditBtn = document.getElementById("cancelEditBtn");
 const essayTitleInput = document.getElementById("essayTitle");
@@ -249,7 +190,6 @@ const clearClozeTagsBtn = document.getElementById("clearClozeTagsBtn");
 const saveEssayBtn = document.getElementById("saveEssayBtn");
 const saveStatus = document.getElementById("saveStatus");
 
-// Essay Study
 const studyDeckSubject = document.getElementById("studyDeckSubject");
 const studyDeckSet = document.getElementById("studyDeckSet");
 const studyDeckTitle = document.getElementById("studyDeckTitle");
@@ -356,9 +296,6 @@ function saveAll() {
   localStorage.setItem(SUBSETS_KEY, JSON.stringify(subjectSubSets));
   localStorage.setItem(HSC_KEY, JSON.stringify(hscQuestions));
   localStorage.setItem(HISTORY_KEY, JSON.stringify(reviewHistory));
-  localStorage.setItem(NB_LINKS_KEY, JSON.stringify(notebookLinks));
-  localStorage.setItem(SYLLABUS_KEY, JSON.stringify(syllabusDots));
-  localStorage.setItem(MISTAKES_KEY, JSON.stringify(mistakeLog));
 }
 
 function clearAllTimers() {
@@ -368,9 +305,15 @@ function clearAllTimers() {
   });
 }
 
-function closeMobileSidebar() {
-  sidebar.classList.remove("open");
-  sidebarBackdrop.classList.add("hidden");
+function showView(name) {
+  clearAllTimers();
+  document.body.style.overflow = "";
+  Object.values(views).forEach((v) => v.classList.remove("active"));
+  views[name].classList.add("active");
+  if (name === "home") renderHome();
+  if (name === "tracker") renderTracker();
+  if (name === "subject") renderSubjectWorkspace();
+  renderBottomSubSetBar();
 }
 
 function escapeHTML(str) {
@@ -438,298 +381,11 @@ function groupBySet(items) {
   return map;
 }
 
-// ===== GLOBAL FOCUS / EXAM TIMER =====
-function updateFocusDisplay() {
-  focusTimerDisplay.textContent = formatClock(focusRemaining);
-}
-
-focusPresetSelect.addEventListener("change", () => {
-  clearInterval(focusInterval);
-  focusInterval = null;
-  focusRemaining = parseInt(focusPresetSelect.value, 10);
-  focusTimerToggleBtn.textContent = "Start";
-  updateFocusDisplay();
-});
-
-focusTimerToggleBtn.addEventListener("click", () => {
-  if (focusInterval) {
-    clearInterval(focusInterval);
-    focusInterval = null;
-    focusTimerToggleBtn.textContent = "Resume";
-  } else {
-    focusTimerToggleBtn.textContent = "Pause";
-    focusInterval = setInterval(() => {
-      if (focusRemaining > 0) {
-        focusRemaining--;
-        updateFocusDisplay();
-      } else {
-        clearInterval(focusInterval);
-        focusInterval = null;
-        focusTimerToggleBtn.textContent = "Done";
-      }
-    }, 1000);
-  }
-});
-
-focusTimerResetBtn.addEventListener("click", () => {
-  clearInterval(focusInterval);
-  focusInterval = null;
-  focusRemaining = parseInt(focusPresetSelect.value, 10);
-  focusTimerToggleBtn.textContent = "Start";
-  updateFocusDisplay();
-});
-
-// ===== CHROME & NAVIGATION =====
-function updateChrome() {
-  const now = Date.now();
-  let totalDue = 0;
-  decks.forEach((d) => { totalDue += d.cards.filter((c) => c.due <= now).length; });
-  const streak = getStudyStreak();
-
-  topDueStat.textContent = `${totalDue} due`;
-  topStreakStat.textContent = `${streak}d streak`;
-
-  if (totalDue > 0) {
-    sidebarDueBadge.textContent = totalDue;
-    sidebarDueBadge.classList.remove("hidden");
-  } else {
-    sidebarDueBadge.classList.add("hidden");
-  }
-
-  const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
-  aiStatusDot.className = `status-dot ${hasKey ? "online" : "offline"}`;
-  aiStatusText.textContent = hasKey ? "AI Ready • Settings" : "Settings & Themes";
-
-  sidebarSubjectsList.innerHTML = "";
-  const inSubject = views.subject.classList.contains("active");
-  subjects.forEach((subj) => {
-    const btn = document.createElement("button");
-    btn.className = `side-subject-btn ${inSubject && activeSubject === subj ? "active" : ""}`;
-    btn.innerHTML = `<span class="side-subject-name">${escapeHTML(subj)}</span>`;
-    btn.addEventListener("click", () => {
-      activeSubject = subj;
-      activeSetFilter = "All";
-      activeSubSetFilter = "All";
-      openHscSetName = null;
-      setBanner(subjectStatusBanner, "", "");
-      closeMobileSidebar();
-      showView("subject");
-    });
-    sidebarSubjectsList.appendChild(btn);
-  });
-
-  navHomeBtn.classList.toggle("active", views.home.classList.contains("active"));
-  navTrackerBtn.classList.toggle("active", views.tracker.classList.contains("active"));
-}
-
-function showView(name) {
-  clearAllTimers();
-  document.body.style.overflow = "";
-  Object.values(views).forEach((v) => v.classList.remove("active"));
-  views[name].classList.add("active");
-
-  if (name === "home") {
-    topbarBreadcrumb.textContent = "I. Overview";
-    renderHome();
-  } else if (name === "tracker") {
-    topbarBreadcrumb.textContent = "II. Revision Tracker";
-    renderTracker();
-  } else if (name === "subject") {
-    topbarBreadcrumb.textContent = `Subjects / ${activeSubject}`;
-    renderSubjectWorkspace();
-  } else if (name === "editor") {
-    topbarBreadcrumb.textContent = `${activeSubject} / Essay Editor`;
-  } else if (name === "study") {
-    topbarBreadcrumb.textContent = `${activeSubject} / Study Session`;
-  }
-
-  updateChrome();
-  renderBottomSubSetBar();
-}
-
-// ===== NOTEBOOKLM COMPANION BRIDGE =====
-function updateNotebookBridgeUI() {
-  const url = notebookLinks[activeSubject];
-  openNotebookBtn.textContent = url ? "Open Linked Notebook ↗" : "Open NotebookLM ↗";
-}
-
-openNotebookBtn.addEventListener("click", () => {
-  const url = notebookLinks[activeSubject] || "https://notebooklm.google.com/";
-  window.open(url, "_blank", "noopener,noreferrer");
-});
-
-setNotebookUrlBtn.addEventListener("click", () => {
-  const current = notebookLinks[activeSubject] || "https://notebooklm.google.com/";
-  const next = prompt(`Paste your NotebookLM URL for ${activeSubject}:`, current);
-  if (next === null) return;
-  const trimmed = next.trim();
-  if (!trimmed) delete notebookLinks[activeSubject];
-  else notebookLinks[activeSubject] = trimmed;
-  saveAll();
-  updateNotebookBridgeUI();
-  setBanner(subjectStatusBanner, "success", `Saved NotebookLM link for ${escapeHTML(activeSubject)}.`);
-});
-
-document.querySelectorAll(".nb-prompt-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const kind = btn.dataset.prompt;
-    let promptText = "";
-    if (kind === "evidence") {
-      promptText = `Extract every Band 6-worthy statistic, quote, case study, or piece of legislation from my ${activeSubject} sources. Format each as: Evidence -> Syllabus Dot-Point it proves -> 1-sentence analytical link.`;
-    } else if (kind === "mcq_notes") {
-      promptText = `Summarise the most testable concepts in my ${activeSubject} sources as crisp "Term: Concise Band 6 explanation" lines so I can paste them into my HSC MCQ & Short Answer generator.`;
-    } else if (kind === "gaps") {
-      promptText = `Audit my ${activeSubject} sources against the NSW HSC syllabus. List the top 5 high-risk exam topics where my notes lack specific examples, statistics, or evaluative depth.`;
-    }
-    navigator.clipboard?.writeText(promptText);
-    setBanner(subjectStatusBanner, "info", `Copied NotebookLM prompt for <strong>${escapeHTML(activeSubject)}</strong> — paste it directly into your notebook.`);
-  });
-});
-
-// ===== SYLLABUS DOT-POINT TRACKER & MISTAKE BANK =====
-const STATUS_CYCLE = ["red", "amber", "green"];
-const STATUS_LABELS = { red: "Weak", amber: "Developing", green: "Band 6" };
-
-function renderSyllabusAndMistakes() {
-  const subjDots = syllabusDots.filter((d) => d.subject === activeSubject);
-  const subjMistakes = mistakeLog.filter((m) => m.subject === activeSubject);
-  subMistakeCount.textContent = subjMistakes.length;
-
-  // Syllabus
-  syllabusList.innerHTML = "";
-  if (subjDots.length === 0) {
-    syllabusList.innerHTML = `<div class="empty-state" style="padding:20px;">Add NESA syllabus dot-points above to track Band 6 readiness.</div>`;
-  } else {
-    subjDots.forEach((dot) => {
-      const row = document.createElement("div");
-      row.className = "syllabus-row";
-      row.innerHTML = `
-        <button class="syllabus-status-btn ${dot.status}">${STATUS_LABELS[dot.status] || "Weak"}</button>
-        <span style="flex:1; color:var(--text);">${escapeHTML(dot.text)}</span>
-        <div class="btn-group">
-          <button class="btn ghost btn-sm drill-dot-btn" title="Generate HSC questions on this dot-point">Drill</button>
-          <button class="icon-circle-btn danger-icon del-dot-btn" title="Remove">&times;</button>
-        </div>
-      `;
-      row.querySelector(".syllabus-status-btn").addEventListener("click", () => {
-        const idx = STATUS_CYCLE.indexOf(dot.status);
-        dot.status = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
-        saveAll();
-        renderSyllabusAndMistakes();
-      });
-      row.querySelector(".drill-dot-btn").addEventListener("click", () => {
-        genFocus.value = dot.text;
-        genSetName.value = dot.text.slice(0, 36);
-        switchSubTab("practice");
-        renderSubjectWorkspace();
-        setBanner(subjectStatusBanner, "info", `Loaded "${escapeHTML(dot.text)}" into the HSC Practice Generator.`);
-      });
-      row.querySelector(".del-dot-btn").addEventListener("click", () => {
-        syllabusDots = syllabusDots.filter((x) => x.id !== dot.id);
-        saveAll();
-        renderSyllabusAndMistakes();
-      });
-      syllabusList.appendChild(row);
-    });
-  }
-
-  // Mistakes
-  mistakesList.innerHTML = "";
-  if (subjMistakes.length === 0) {
-    mistakesList.innerHTML = `<div class="empty-state" style="padding:20px;">No logged mistakes for ${escapeHTML(activeSubject)}. Wrong MCQs will appear here automatically.</div>`;
-  } else {
-    subjMistakes.forEach((m) => {
-      const row = document.createElement("div");
-      row.className = "mistake-row";
-      row.innerHTML = `
-        <div class="mistake-text">
-          ${escapeHTML(m.text)}
-          <span class="mistake-meta">${escapeHTML(m.source || "Manual")} &bull; ${new Date(m.ts).toLocaleDateString()}</span>
-        </div>
-        <button class="btn ghost btn-sm resolve-mistake-btn">Resolved</button>
-      `;
-      row.querySelector(".resolve-mistake-btn").addEventListener("click", () => {
-        mistakeLog = mistakeLog.filter((x) => x.id !== m.id);
-        saveAll();
-        renderSyllabusAndMistakes();
-      });
-      mistakesList.appendChild(row);
-    });
-  }
-}
-
-addSyllabusDotBtn.addEventListener("click", () => {
-  const text = syllabusDotInput.value.trim();
-  if (!text) return;
-  syllabusDots.unshift({ id: `dot_${Date.now()}`, subject: activeSubject, text, status: "red" });
-  syllabusDotInput.value = "";
-  saveAll();
-  renderSyllabusAndMistakes();
-});
-syllabusDotInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addSyllabusDotBtn.click(); });
-
-addMistakeBtn.addEventListener("click", () => {
-  const text = mistakeInput.value.trim();
-  if (!text) return;
-  mistakeLog.unshift({ id: `err_${Date.now()}`, subject: activeSubject, text, source: "Manual Note", ts: Date.now() });
-  mistakeInput.value = "";
-  saveAll();
-  renderSyllabusAndMistakes();
-});
-mistakeInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addMistakeBtn.click(); });
-
-function logAutoMistake(subject, text, source) {
-  const exists = mistakeLog.some((m) => m.subject === subject && m.text === text);
-  if (exists) return;
-  mistakeLog.unshift({ id: `err_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, subject, text, source, ts: Date.now() });
-  saveAll();
-}
-
-// ===== GEMINI API HELPERS =====
-function getApiModel() {
-  const saved = localStorage.getItem(API_MODEL_STORAGE);
-  if (!saved || saved === "gemini-3.5-flash-lite") return DEFAULT_MODEL;
-  return saved;
-}
-
-async function callGeminiText(promptText) {
-  const apiKey = localStorage.getItem(API_KEY_STORAGE);
-  if (!apiKey) throw new Error("NO_KEY");
-  const model = getApiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] }),
-  });
-  if (!res.ok) throw new Error(`API ${res.status}`);
-  const data = await res.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-}
-
-async function callGeminiJSON(promptText) {
-  const apiKey = localStorage.getItem(API_KEY_STORAGE);
-  if (!apiKey) return null;
-  const model = getApiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: promptText }] }],
-      generationConfig: { responseMimeType: "application/json" },
-    }),
-  });
-  if (!res.ok) throw new Error(`API ${res.status}`);
-  const data = await res.json();
-  return JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || "[]");
-}
-
 // ===== FLOATING BOTTOM SUB-SET BAR =====
 function renderBottomSubSetBar() {
   const currentSet = openHscSetName || (activeSetFilter !== "All" ? activeSetFilter : null);
   const inSubjectView = views.subject.classList.contains("active");
-  if (!inSubjectView || !currentSet || activeSubTab === "syllabus") {
+  if (!inSubjectView || !currentSet) {
     bottomSubSetBar.classList.add("hidden");
     document.body.classList.remove("has-bottom-dock");
     return;
@@ -856,7 +512,7 @@ function getStudyStreak() {
   return streak;
 }
 
-// ===== REVISION TRACKER VIEW =====
+// ===== REVISION TRACKER =====
 function renderTracker() {
   const ret = getOverallRetention();
   const streak = getStudyStreak();
@@ -904,10 +560,10 @@ function renderTracker() {
     row.className = `tracker-row ${isDue ? "due-now" : ""}`;
     row.innerHTML = `
       <div style="flex:1; min-width:240px;">
-        <div class="title-cluster" style="margin-bottom:4px;">
-          <span class="tag-pill">${escapeHTML(deck.subject)}</span>
-          <span class="tag-pill muted">${escapeHTML(deck.set || "Uncategorised")}</span>
-          <strong style="font-size:0.96rem;">${escapeHTML(deck.title)}</strong>
+        <div class="study-title-row" style="margin-bottom:4px;">
+          <span class="subject-badge">${escapeHTML(deck.subject)}</span>
+          <span class="set-badge">${escapeHTML(deck.set || "Uncategorised")}</span>
+          <strong style="color:#fff; font-size:0.98rem;">${escapeHTML(deck.title)}</strong>
         </div>
         <div class="deck-meta">
           <span class="due-tag ${isDue ? "" : "clear"}">${
@@ -945,7 +601,6 @@ function renameSubject(oldName) {
   subjects = subjects.map((s) => (s === oldName ? trimmed : s));
   subjectSets[trimmed] = subjectSets[oldName] || [];
   delete subjectSets[oldName];
-  if (notebookLinks[oldName]) { notebookLinks[trimmed] = notebookLinks[oldName]; delete notebookLinks[oldName]; }
   Object.keys(subjectSubSets).forEach((k) => {
     if (k.startsWith(`${oldName}::`)) {
       subjectSubSets[subSetKey(trimmed, k.slice(oldName.length + 2))] = subjectSubSets[k];
@@ -954,24 +609,19 @@ function renameSubject(oldName) {
   });
   decks.forEach((d) => { if (d.subject === oldName) d.subject = trimmed; });
   hscQuestions.forEach((h) => { if (h.subject === oldName) h.subject = trimmed; });
-  syllabusDots.forEach((d) => { if (d.subject === oldName) d.subject = trimmed; });
-  mistakeLog.forEach((m) => { if (m.subject === oldName) m.subject = trimmed; });
   if (activeSubject === oldName) activeSubject = trimmed;
   saveAll();
-  if (views.subject.classList.contains("active")) showView("subject");
-  else showView("home");
+  if (views.subject.classList.contains("active")) renderSubjectWorkspace();
+  else renderHome();
 }
 
 function deleteSubject(subj) {
-  if (!confirm(`Delete "${subj}" and all of its essays, practice sets, and logs?`)) return;
+  if (!confirm(`Delete "${subj}" and all of its essays and practice questions?`)) return;
   subjects = subjects.filter((s) => s !== subj);
   delete subjectSets[subj];
-  delete notebookLinks[subj];
   Object.keys(subjectSubSets).forEach((k) => { if (k.startsWith(`${subj}::`)) delete subjectSubSets[k]; });
   decks = decks.filter((d) => d.subject !== subj);
   hscQuestions = hscQuestions.filter((h) => h.subject !== subj);
-  syllabusDots = syllabusDots.filter((d) => d.subject !== subj);
-  mistakeLog = mistakeLog.filter((m) => m.subject !== subj);
   if (activeSubject === subj) { activeSubject = subjects[0] || ""; activeSetFilter = "All"; activeSubSetFilter = "All"; }
   saveAll();
   showView("home");
@@ -1014,29 +664,18 @@ function deleteSet(subj, setName) {
 renameSubjectBtn.addEventListener("click", () => renameSubject(activeSubject));
 deleteSubjectBtn.addEventListener("click", () => { if (activeSubject) deleteSubject(activeSubject); });
 
-// ===== SETTINGS, THEMES & BACKUP =====
-function updateThemeButtons() {
-  document.querySelectorAll(".theme-opt-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.themeVal === activeTheme);
-  });
+// ===== SETTINGS & BACKUP =====
+function getApiModel() {
+  const saved = localStorage.getItem(API_MODEL_STORAGE);
+  if (!saved || saved === "gemini-3.5-flash-lite") return DEFAULT_MODEL;
+  return saved;
 }
-
-document.querySelectorAll(".theme-opt-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    activeTheme = btn.dataset.themeVal;
-    document.documentElement.setAttribute("data-theme", activeTheme);
-    localStorage.setItem(THEME_KEY, activeTheme);
-    updateThemeButtons();
-  });
-});
 
 navSettingsBtn.addEventListener("click", () => {
   apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE) || "";
   apiModelInput.value = getApiModel();
   settingsStatus.textContent = "";
-  updateThemeButtons();
   settingsModal.classList.remove("hidden");
-  closeMobileSidebar();
 });
 
 closeSettingsBtn.addEventListener("click", () => settingsModal.classList.add("hidden"));
@@ -1044,9 +683,8 @@ closeSettingsBtn.addEventListener("click", () => settingsModal.classList.add("hi
 saveSettingsBtn.addEventListener("click", () => {
   localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim());
   localStorage.setItem(API_MODEL_STORAGE, apiModelInput.value.trim() || DEFAULT_MODEL);
-  settingsStatus.textContent = "Settings saved.";
+  settingsStatus.textContent = "Settings saved!";
   settingsStatus.style.color = "var(--success)";
-  updateChrome();
   setTimeout(() => settingsModal.classList.add("hidden"), 600);
 });
 
@@ -1055,19 +693,18 @@ clearApiKeyBtn.addEventListener("click", () => {
   apiKeyInput.value = "";
   settingsStatus.textContent = "API key removed. Offline mode active.";
   settingsStatus.style.color = "var(--muted)";
-  updateChrome();
 });
 
 exportBackupBtn.addEventListener("click", () => {
-  const payload = { subjects, subjectSets, subjectSubSets, decks, hscQuestions, reviewHistory, notebookLinks, syllabusDots, mistakeLog };
+  const payload = { subjects, subjectSets, subjectSubSets, decks, hscQuestions, reviewHistory };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `hsc-harness-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `hsc-study-hub-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  settingsStatus.textContent = "Backup exported.";
+  settingsStatus.textContent = "Backup exported!";
   settingsStatus.style.color = "var(--success)";
 });
 
@@ -1084,13 +721,10 @@ importBackupInput.addEventListener("change", (e) => {
       if (Array.isArray(data.decks)) decks = data.decks;
       if (Array.isArray(data.hscQuestions)) hscQuestions = data.hscQuestions;
       if (Array.isArray(data.reviewHistory)) reviewHistory = data.reviewHistory;
-      if (data.notebookLinks) notebookLinks = data.notebookLinks;
-      if (Array.isArray(data.syllabusDots)) syllabusDots = data.syllabusDots;
-      if (Array.isArray(data.mistakeLog)) mistakeLog = data.mistakeLog;
       saveAll();
-      settingsStatus.textContent = "Backup restored.";
+      settingsStatus.textContent = "Backup restored!";
       settingsStatus.style.color = "var(--success)";
-      showView("home");
+      renderHome();
     } catch (err) {
       settingsStatus.textContent = "Invalid backup file.";
       settingsStatus.style.color = "var(--danger)";
@@ -1111,7 +745,6 @@ function renderHome() {
   totalDueStat.textContent = totalDue;
   homeRetentionStat.textContent = ret !== null ? `${ret}%` : "--%";
   homeStreakStat.textContent = `${streak}d`;
-  homeMistakesStat.textContent = mistakeLog.length;
 
   subjectPillarsGrid.innerHTML = "";
   if (subjects.length === 0) {
@@ -1122,7 +755,6 @@ function renderHome() {
   subjects.forEach((subj) => {
     const subjDecks = decks.filter((d) => d.subject === subj);
     const subjHsc = hscQuestions.filter((h) => h.subject === subj);
-    const subjMistakes = mistakeLog.filter((m) => m.subject === subj).length;
     const setCount = getSetsForSubject(subj).length;
     let dueCount = 0;
     subjDecks.forEach((d) => { dueCount += d.cards.filter((c) => c.due <= now).length; });
@@ -1145,15 +777,11 @@ function renderHome() {
         </div>
         <div class="pillar-stat-box">
           <span class="pillar-stat-val">${subjHsc.length}</span>
-          <span class="pillar-stat-lbl">Questions</span>
-        </div>
-        <div class="pillar-stat-box">
-          <span class="pillar-stat-val">${subjMistakes}</span>
-          <span class="pillar-stat-lbl">Mistakes</span>
+          <span class="pillar-stat-lbl">HSC Questions</span>
         </div>
       </div>
       <div class="pillar-footer">
-        <span>${setCount} Set${setCount === 1 ? "" : "s"} &bull; Open Workspace</span>
+        <span>${setCount} Set${setCount === 1 ? "" : "s"} &bull; Open Hub</span>
         <span>&rarr;</span>
       </div>
     `;
@@ -1174,7 +802,7 @@ function renderHome() {
   });
 }
 
-function promptAddSubject() {
+navAddSubjectBtn.addEventListener("click", () => {
   const name = prompt("Enter a new subject name (e.g. Modern History, Chemistry):");
   if (!name || !name.trim()) return;
   const trimmed = name.trim();
@@ -1187,11 +815,8 @@ function promptAddSubject() {
   activeSetFilter = "All";
   activeSubSetFilter = "All";
   openHscSetName = null;
-  closeMobileSidebar();
   showView("subject");
-}
-navAddSubjectBtn.addEventListener("click", promptAddSubject);
-heroAddSubjectBtn.addEventListener("click", promptAddSubject);
+});
 
 // ===== SUBJECT WORKSPACE =====
 function switchSubTab(tabName) {
@@ -1199,7 +824,6 @@ function switchSubTab(tabName) {
   document.querySelectorAll(".hub-tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.subtab === tabName));
   document.getElementById("subTabEssays").classList.toggle("active", tabName === "essays");
   document.getElementById("subTabPractice").classList.toggle("active", tabName === "practice");
-  document.getElementById("subTabSyllabus").classList.toggle("active", tabName === "syllabus");
 }
 
 document.querySelectorAll(".hub-tab-btn").forEach((btn) => {
@@ -1276,9 +900,7 @@ function renderSubjectWorkspace() {
   const now = Date.now();
   subjectWorkspaceTitle.textContent = activeSubject;
   switchSubTab(activeSubTab);
-  updateNotebookBridgeUI();
   renderSetBar();
-  renderSyllabusAndMistakes();
   renderBottomSubSetBar();
 
   const matchesSet = (item) => {
@@ -1324,7 +946,7 @@ function renderSubjectWorkspace() {
           <div>
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:4px;">
               <div class="deck-title">${escapeHTML(deck.title)}</div>
-              ${deck.subSet ? `<span class="tag-pill muted">${escapeHTML(deck.subSet)}</span>` : ""}
+              ${deck.subSet ? `<span class="set-badge">${escapeHTML(deck.subSet)}</span>` : ""}
             </div>
             <div class="deck-meta">
               <span>${deck.cards.length} paragraph${deck.cards.length === 1 ? "" : "s"}</span>
@@ -1342,7 +964,7 @@ function renderSubjectWorkspace() {
               ${dueCount > 0 ? `Study Due (${dueCount})` : "All Caught Up"}
             </button>
             <button class="btn secondary btn-sm study-all-btn">Practice All</button>
-            <button class="btn ghost btn-sm edit-deck-btn">Edit</button>
+            <button class="btn secondary btn-sm edit-deck-btn">Edit</button>
             <button class="btn danger btn-sm delete-deck-btn">Delete</button>
           </div>
         `;
@@ -1376,7 +998,7 @@ function renderSubjectWorkspace() {
     const groupedHsc = groupBySet(subjHsc);
     const setNames = Object.keys(groupedHsc);
     if (setNames.length === 0) {
-      hscSetsGrid.innerHTML = `<div class="empty-state">No practice sets yet. Paste notes from NotebookLM above and click <strong>Generate Question Set</strong>.</div>`;
+      hscSetsGrid.innerHTML = `<div class="empty-state">No practice sets yet. Choose <strong>Short Answer</strong> or <strong>Multiple Choice</strong> above and click <strong>Generate Question Set</strong>.</div>`;
     } else {
       hscSetsGrid.innerHTML = "";
       setNames.forEach((setName) => {
@@ -1391,7 +1013,7 @@ function renderSubjectWorkspace() {
           <div>
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:4px;">
               <div class="deck-title">${escapeHTML(setName)}</div>
-              <span class="tag-pill muted">${typeLabel}</span>
+              <span class="set-badge">${typeLabel}</span>
             </div>
             <div class="deck-meta"><span>${items.length} question${items.length === 1 ? "" : "s"}</span></div>
           </div>
@@ -1457,7 +1079,7 @@ function renderActiveHscSet(setName) {
   }
 
   drillMissedMcqBtn.classList.toggle("hidden", missedMcqIds.size === 0 && !drillMissedOnly);
-  drillMissedMcqBtn.textContent = drillMissedOnly ? "Show All Questions" : `Drill Missed (${missedMcqIds.size})`;
+  drillMissedMcqBtn.textContent = drillMissedOnly ? "Show All" : `Drill Missed (${missedMcqIds.size})`;
 
   hscActiveQuestionsList.innerHTML = "";
   if (items.length === 0) {
@@ -1466,7 +1088,7 @@ function renderActiveHscSet(setName) {
   }
 
   items.forEach((q, idx) => {
-    // MCQ
+    // MULTIPLE CHOICE
     if (q.type === "mcq") {
       const el = document.createElement("div");
       el.className = "hsc-item";
@@ -1475,10 +1097,10 @@ function renderActiveHscSet(setName) {
 
       el.innerHTML = `
         <div class="hsc-item-header">
-          <div class="title-cluster">
-            <span class="tag-pill">MCQ #${idx + 1}</span>
-            <span class="mono-pill">1 mark</span>
-            ${q.subSet ? `<span class="tag-pill muted">${escapeHTML(q.subSet)}</span>` : ""}
+          <div class="study-title-row">
+            <span class="subject-badge">MCQ #${idx + 1}</span>
+            <span class="hsc-marks-badge">1 mark</span>
+            ${q.subSet ? `<span class="set-badge">${escapeHTML(q.subSet)}</span>` : ""}
           </div>
           <button class="btn danger btn-sm del-q-btn">Delete</button>
         </div>
@@ -1508,19 +1130,13 @@ function renderActiveHscSet(setName) {
             btn.classList.add("incorrect");
             missedMcqIds.add(q.id);
             if (allBtns[q.correctIndex]) allBtns[q.correctIndex].classList.add("correct");
-            logAutoMistake(
-              activeSubject,
-              `MCQ: ${q.question} -> Correct: ${opts[q.correctIndex] || letters[q.correctIndex]}`,
-              setName
-            );
-            renderSyllabusAndMistakes();
           }
           activeHscSetScore.textContent = `MCQ Score: ${mcqCorrect} / ${mcqItems.length}`;
           drillMissedMcqBtn.classList.toggle("hidden", missedMcqIds.size === 0 && !drillMissedOnly);
           if (!drillMissedOnly) drillMissedMcqBtn.textContent = `Drill Missed (${missedMcqIds.size})`;
           expBox.classList.remove("hidden");
           expBox.innerHTML = `<strong>${
-            optIdx === q.correctIndex ? "&#10003; Correct" : `&#10007; Correct Answer: ${letters[q.correctIndex]}`
+            optIdx === q.correctIndex ? "&#10003; Correct!" : `&#10007; Correct Answer: ${letters[q.correctIndex]}`
           }</strong>\n${escapeHTML(q.explanation || "")}`;
         });
         optsWrap.appendChild(btn);
@@ -1535,7 +1151,7 @@ function renderActiveHscSet(setName) {
       return;
     }
 
-    // SHORT ANSWER / EXTENDED RESPONSE (with LearnHarness Thinking Field + Smallest Hint)
+    // SHORT ANSWER / EXTENDED RESPONSE
     const markNum = parseInt(String(q.marks).match(/\d+/)?.[0] || "5", 10);
     const defaultSeconds = Math.round(markNum * 1.8 * 60);
     let remaining = defaultSeconds;
@@ -1546,43 +1162,33 @@ function renderActiveHscSet(setName) {
     el.className = "hsc-item";
     el.innerHTML = `
       <div class="hsc-item-header">
-        <div class="title-cluster">
-          <span class="tag-pill">${escapeHTML(q.verb || "HSC")}</span>
-          <span class="mono-pill">${escapeHTML(q.marks || "5 marks")}</span>
-          ${q.subSet ? `<span class="tag-pill muted">${escapeHTML(q.subSet)}</span>` : ""}
+        <div class="study-title-row">
+          <span class="subject-badge">${escapeHTML(q.verb || "HSC")}</span>
+          <span class="hsc-marks-badge">${escapeHTML(q.marks || "5 marks")}</span>
+          ${q.subSet ? `<span class="set-badge">${escapeHTML(q.subSet)}</span>` : ""}
         </div>
         <div class="hsc-timer-bar">
           <span class="timer-display">${formatClock(remaining)}</span>
           <button class="btn secondary btn-sm timer-toggle-btn">Start</button>
-          <button class="btn ghost btn-sm timer-reset-btn">Reset</button>
-          <button class="btn secondary btn-sm fullscreen-q-btn">&#x26F6; Focus</button>
+          <button class="btn secondary btn-sm timer-reset-btn">Reset</button>
+          <button class="btn ghost-accent btn-sm fullscreen-q-btn">&#x26F6; Full Screen</button>
         </div>
       </div>
       ${q.stimulus ? `<div class="hsc-stimulus-box"><div class="hsc-stimulus-label">Stimulus / Extract</div>${escapeHTML(q.stimulus)}</div>` : ""}
       <div class="hsc-question-text">${escapeHTML(q.question)}</div>
       <div class="hsc-verb-tip"><strong>Directive (${escapeHTML(q.verb || "HSC")}):</strong> ${escapeHTML(verbGuide)}</div>
-
-      <div class="thinking-field-wrap">
-        <div class="field-label-bar">
-          <span class="thinking-label">Think out loud &mdash; rough plan, syllabus links, or where you're unsure</span>
-          <button class="btn ghost btn-sm smallest-hint-btn">Smallest Hint</button>
-        </div>
-        <textarea class="thinking-input" rows="2" placeholder="Jot down your thesis, key terms, or what you're stuck on..."></textarea>
-      </div>
-
-      <div class="hsc-detail-box hint-box hidden"></div>
-
       <textarea class="hsc-answer-input" rows="6" placeholder="Write your exam response here..."></textarea>
       <div class="word-count-row">
         <span class="word-count-label">0 words</span>
         <div class="btn-group">
           <button class="btn primary btn-sm ai-mark-btn">AI Mark</button>
+          <button class="btn secondary btn-sm smallest-hint-btn">Smallest Hint</button>
           ${q.scaffold ? `<button class="btn secondary btn-sm toggle-scaffold-btn">Band 6 Plan</button>` : ""}
-          <button class="btn secondary btn-sm toggle-criteria-btn">Marking Criteria</button>
-          <button class="btn ghost btn-sm log-err-btn" title="Save to Mistake Bank">+ Mistake Log</button>
+          <button class="btn ghost-accent btn-sm toggle-criteria-btn">Marking Criteria</button>
           <button class="btn danger btn-sm del-hsc-btn">Delete</button>
         </div>
       </div>
+      <div class="hsc-detail-box hint-box hidden"></div>
       <div class="hsc-detail-box ai-fb hidden"></div>
       ${q.scaffold ? `<div class="hsc-detail-box scaffold hidden"><strong>Band 6 Scaffold / Plan:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
       <div class="hsc-detail-box crit hidden"><strong>Marking Criteria:</strong>\n${escapeHTML(q.criteria)}</div>
@@ -1592,22 +1198,20 @@ function renderActiveHscSet(setName) {
     const timerBtn = el.querySelector(".timer-toggle-btn");
     const resetBtn = el.querySelector(".timer-reset-btn");
     const fsBtn = el.querySelector(".fullscreen-q-btn");
-    const thinkingBox = el.querySelector(".thinking-input");
-    const hintBtn = el.querySelector(".smallest-hint-btn");
-    const hintBox = el.querySelector(".hint-box");
     const answerBox = el.querySelector(".hsc-answer-input");
     const wcLabel = el.querySelector(".word-count-label");
+    const hintBtn = el.querySelector(".smallest-hint-btn");
+    const hintBox = el.querySelector(".hint-box");
     const critEl = el.querySelector(".crit");
     const scaffoldEl = el.querySelector(".scaffold");
     const toggleCritBtn = el.querySelector(".toggle-criteria-btn");
     const toggleScafBtn = el.querySelector(".toggle-scaffold-btn");
     const aiMarkBtn = el.querySelector(".ai-mark-btn");
     const aiFeedbackEl = el.querySelector(".ai-fb");
-    const logErrBtn = el.querySelector(".log-err-btn");
 
     fsBtn.addEventListener("click", () => {
       const isFs = el.classList.toggle("fullscreen-mode");
-      fsBtn.innerHTML = isFs ? "&times; Exit Focus" : "&#x26F6; Focus";
+      fsBtn.innerHTML = isFs ? "&times; Exit Full Screen" : "&#x26F6; Full Screen";
       document.body.style.overflow = isFs ? "hidden" : "";
     });
 
@@ -1630,7 +1234,7 @@ function renderActiveHscSet(setName) {
           } else {
             clearInterval(activeTimers[q.id]);
             delete activeTimers[q.id];
-            timerBtn.textContent = "Time Up";
+            timerBtn.textContent = "Time Up!";
           }
         }, 1000);
       }
@@ -1650,41 +1254,26 @@ function renderActiveHscSet(setName) {
         hintBox.textContent = `Hint: ${firstLine}`;
         return;
       }
-      hintBox.textContent = "Finding the smallest nudge to unblock your thinking...";
+      hintBox.textContent = "Finding the smallest nudge...";
       try {
-        const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\nStudent's rough thinking so far: "${thinkingBox.value.trim() || "None yet"}"\nGive ONLY the smallest 1-2 sentence hint that unblocks their next reasoning step WITHOUT giving away the answer.`;
+        const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\nStudent's draft so far: "${answerBox.value.trim() || "None yet"}"\nGive ONLY a 1-2 sentence hint to unblock their next step WITHOUT giving away the answer.`;
         hintBox.textContent = await callGeminiText(prompt);
       } catch (err) {
-        hintBox.textContent = "Could not reach Gemini API. Check your key in Settings.";
+        hintBox.textContent = "Could not reach Gemini API.";
       }
     });
 
     toggleCritBtn.addEventListener("click", () => critEl.classList.toggle("hidden"));
     if (toggleScafBtn && scaffoldEl) toggleScafBtn.addEventListener("click", () => scaffoldEl.classList.toggle("hidden"));
 
-    logErrBtn.addEventListener("click", () => {
-      logAutoMistake(activeSubject, `Short Answer (${q.marks}): ${q.question}`, setName);
-      renderSyllabusAndMistakes();
-      logErrBtn.textContent = "Logged ✓";
-      logErrBtn.disabled = true;
-    });
-
     aiMarkBtn.addEventListener("click", async () => {
       const studentAns = answerBox.value.trim();
-      if (!studentAns) {
-        aiFeedbackEl.classList.remove("hidden");
-        aiFeedbackEl.textContent = "Type an answer in the box above first.";
-        return;
-      }
-      if (!localStorage.getItem(API_KEY_STORAGE)) {
-        aiFeedbackEl.classList.remove("hidden");
-        aiFeedbackEl.textContent = "Add a Gemini API key in Settings to enable instant Band 6 marking.";
-        return;
-      }
+      if (!studentAns) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Type an answer in the box above first."; return; }
+      if (!localStorage.getItem(API_KEY_STORAGE)) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Add a Gemini API key in AI Settings to enable instant Band 6 marking."; return; }
       aiFeedbackEl.classList.remove("hidden");
       aiFeedbackEl.textContent = "Marking your response against strict HSC Band 6 criteria...";
       try {
-        const promptText = `You are a strict NSW HSC marker for ${activeSubject}.\n${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}\nMarking Criteria: ${q.criteria}\nStudent's Rough Thinking: ${thinkingBox.value.trim() || "N/A"}\nStudent Response: ${studentAns}\n\nProvide:\n1. Estimated Mark out of ${q.marks}\n2. Strengths (2 concise bullet points)\n3. Exact fixes needed for full Band 6 marks (2-3 specific bullet points).`;
+        const promptText = `You are a strict NSW HSC marker for ${activeSubject}.\n${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}\nMarking Criteria: ${q.criteria}\nStudent Response: ${studentAns}\n\nProvide:\n1. Estimated Mark out of ${q.marks}\n2. Strengths (2 concise bullet points)\n3. Exact fixes needed for full Band 6 marks (2-3 specific bullet points).`;
         aiFeedbackEl.textContent = await callGeminiText(promptText);
       } catch (err) {
         aiFeedbackEl.textContent = "Could not reach Gemini API. Check your key or internet connection.";
@@ -1707,7 +1296,7 @@ renameActiveHscSetBtn.addEventListener("click", () => { if (openHscSetName) rena
 resetMcqSetBtn.addEventListener("click", () => { drillMissedOnly = false; missedMcqIds.clear(); if (openHscSetName) renderActiveHscSet(openHscSetName); });
 drillMissedMcqBtn.addEventListener("click", () => { drillMissedOnly = !drillMissedOnly; if (openHscSetName) renderActiveHscSet(openHscSetName); });
 
-// ===== PDF/TEXT CONTEXT LOADER =====
+// ===== PDF / TEXT CONTEXT LOADER =====
 genContextFile.addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -1744,7 +1333,39 @@ genContextFile.addEventListener("change", async (e) => {
   e.target.value = "";
 });
 
-// ===== PRACTICE SET GENERATOR =====
+// ===== GEMINI API & GENERATOR =====
+async function callGeminiText(promptText) {
+  const apiKey = localStorage.getItem(API_KEY_STORAGE);
+  const model = getApiModel();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] }),
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  const data = await res.json();
+  return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+}
+
+async function callGeminiJSON(promptText) {
+  const apiKey = localStorage.getItem(API_KEY_STORAGE);
+  if (!apiKey) return null;
+  const model = getApiModel();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: promptText }] }],
+      generationConfig: { responseMimeType: "application/json" },
+    }),
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  const data = await res.json();
+  return JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || "[]");
+}
+
 generateHscBtn.addEventListener("click", async () => {
   const qType = genType.value;
   const markRange = genMarkRange.value;
@@ -1824,7 +1445,7 @@ Return ONLY a JSON array of objects with keys: "verb", "marks", "stimulus", "que
             question: `Sample HSC MCQ #${i + 1} for ${focus || activeSubject} (Add a Gemini API key in Settings for tailored AI MCQs).`,
             options: ["Key syllabus concept A", "Key syllabus concept B", "Key syllabus concept C", "Key syllabus concept D"],
             correctIndex: 0,
-            explanation: "Connect a free Gemini API key in Settings to generate real HSC multiple choice questions from any notes.",
+            explanation: "Connect a free Gemini API key in AI Settings to generate real HSC multiple choice questions from any notes.",
           });
         }
       }
@@ -1996,18 +1617,18 @@ autoClozeBtn.addEventListener("click", async () => {
   }
   if (localStorage.getItem(API_KEY_STORAGE)) {
     saveStatus.textContent = "Selecting high-yield quotes, stats & syllabus terms...";
-    saveStatus.style.color = "var(--muted)";
+    saveStatus.style.color = "var(--stone-light)";
     try {
       const prompt = `Take this exact HSC ${essaySubjectSelect.value} essay and wrap ONLY the highest-value memorisation targets (quotes, statistics, dates, legislation, case names, and key syllabus phrases — roughly 3-5 blanks per paragraph) in double curly braces like {{this}}. Do NOT alter a single word or paragraph break. Return ONLY the marked-up text.\n\n${raw}`;
       const res = await callGeminiText(prompt);
       if (res && res.includes("{{")) {
         essayInput.value = res.trim();
-        saveStatus.textContent = "Smart Auto-Cloze applied with Gemini AI.";
+        saveStatus.textContent = "Smart Auto-Cloze applied with Gemini AI!";
         saveStatus.style.color = "var(--success)";
         return;
       }
     } catch (err) {
-      // Fallback to offline heuristic
+      // Fall through to offline heuristic
     }
   }
   let marked = raw.replace(/"([^"]{4,60})"/g, '"{{$1}}"');
@@ -2083,7 +1704,7 @@ function loadNextCard() {
   if (!deck || studyQueue.length === 0) {
     flashcardBox.classList.add("hidden");
     sessionCompleteBox.classList.remove("hidden");
-    studyProgress.textContent = "All done.";
+    studyProgress.textContent = "All done!";
     return;
   }
   flashcardBox.classList.remove("hidden");
@@ -2151,7 +1772,7 @@ function renderClozeDisplay() {
   if (!currentCard) return;
   const text = currentCard.text;
   if (currentClozeItems.length === 0) {
-    clozeDisplay.innerHTML = `<p>${escapeHTML(text)}</p><p class="muted-text" style="margin-top:12px; font-family:Inter,sans-serif;">No <code>{{cloze}}</code> blanks in this paragraph. Try <strong>Blocks</strong>, <strong>First-Letter</strong>, <strong>Vanishing</strong>, or <strong>Adapt Drill</strong>.</p>`;
+    clozeDisplay.innerHTML = `<p>${escapeHTML(text)}</p><p class="muted-text" style="margin-top:12px; font-family:Inter,sans-serif;">No <code>{{cloze}}</code> blanks in this paragraph. Try <strong>Blocks</strong>, <strong>First-Letter</strong>, <strong>Vanishing</strong>, or <strong>Adapt Drill</strong>!</p>`;
     return;
   }
   let idx = 0;
@@ -2501,31 +2122,27 @@ document.querySelectorAll("#flashcardBox .srs-btn").forEach((btn) => {
       currentCard.due = Date.now() + res.interval * 86400000;
     }
     saveAll();
-    updateChrome();
     loadNextCard();
   });
 });
 
-// ===== KEYBOARD & MOBILE NAVIGATION =====
+// ===== ESC KEY TO EXIT FULL SCREEN =====
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     const activeFs = document.querySelector(".hsc-item.fullscreen-mode");
     if (activeFs) {
       activeFs.classList.remove("fullscreen-mode");
       const btn = activeFs.querySelector(".fullscreen-q-btn");
-      if (btn) btn.innerHTML = "&#x26F6; Focus";
+      if (btn) btn.innerHTML = "&#x26F6; Full Screen";
       document.body.style.overflow = "";
     }
   }
 });
 
-openSidebarBtn.addEventListener("click", () => { sidebar.classList.add("open"); sidebarBackdrop.classList.remove("hidden"); });
-closeSidebarBtn.addEventListener("click", closeMobileSidebar);
-sidebarBackdrop.addEventListener("click", closeMobileSidebar);
-
-homeBrandBtn.addEventListener("click", () => { closeMobileSidebar(); showView("home"); });
-navHomeBtn.addEventListener("click", () => { closeMobileSidebar(); showView("home"); });
-navTrackerBtn.addEventListener("click", () => { closeMobileSidebar(); showView("tracker"); });
+// ===== NAVIGATION LISTENERS =====
+homeBrandBtn.addEventListener("click", () => showView("home"));
+navHomeBtn.addEventListener("click", () => showView("home"));
+navTrackerBtn.addEventListener("click", () => showView("tracker"));
 backFromTrackerBtn.addEventListener("click", () => showView("home"));
 backToPillarsBtn.addEventListener("click", () => showView("home"));
 cancelEditBtn.addEventListener("click", () => showView("subject"));
@@ -2535,5 +2152,4 @@ goToTrackerCompleteBtn.addEventListener("click", () => showView("tracker"));
 studyAllAgainBtn.addEventListener("click", () => startStudy(activeDeckId, false));
 
 // ===== INIT =====
-updateFocusDisplay();
-showView("home");
+renderHome();
