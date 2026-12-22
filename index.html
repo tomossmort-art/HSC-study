@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HSC Harness — Essays &amp; Exam Practice</title>
+  <title>HSC Harness</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="style.css?v=3" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
   <div class="page-wrap">
-    <!-- TOP BAR -->
+    <!-- MINIMAL TOP BAR -->
     <header class="top-bar">
       <div class="brand" id="homeBrandBtn">
         <span class="brand-dot"></span>
@@ -20,46 +20,37 @@
       </div>
       <nav class="top-nav">
         <button id="navHomeBtn" class="nav-link active">Subjects</button>
-        <button id="navTrackerBtn" class="nav-link">Revision Tracker</button>
+        <button id="navTrackerBtn" class="nav-link">Tracker</button>
         <button id="navSettingsBtn" class="nav-link">Settings</button>
         <button id="navAddSubjectBtn" class="btn primary btn-sm">+ Subject</button>
       </nav>
     </header>
 
-    <!-- VIEW 1: SUBJECTS OVERVIEW -->
+    <!-- VIEW 1: MINIMALIST INDEX HOMEPAGE -->
     <section id="homeView" class="view active">
-      <div class="hero">
-        <div>
-          <div class="eyebrow">I. Subjects</div>
-          <h1 class="serif-h1">Your Study Pillars</h1>
-          <p class="subtitle">Active recall for essays, interleaved HSC practice, and spaced repetition.</p>
-        </div>
-        <div class="inline-stats">
-          <div class="inline-stat">
-            <span id="totalDueStat" class="stat-val scarlet">0</span>
-            <span class="stat-lbl">Due</span>
-          </div>
-          <div class="stat-divider"></div>
-          <div class="inline-stat">
-            <span id="homeRetentionStat" class="stat-val">--%</span>
-            <span class="stat-lbl">Retention</span>
-          </div>
-          <div class="stat-divider"></div>
-          <div class="inline-stat">
-            <span id="homeStreakStat" class="stat-val">0d</span>
-            <span class="stat-lbl">Streak</span>
-          </div>
+      <div class="home-header">
+        <h1 class="serif-h1">Workspace</h1>
+        <div class="meta-line">
+          <span><strong id="totalDueStat" class="scarlet-num">0</strong> due</span>
+          <span class="sep">/</span>
+          <span><strong id="homeRetentionStat" class="white-num">--%</strong> retention</span>
+          <span class="sep">/</span>
+          <span><strong id="homeStreakStat" class="white-num">0d</strong> streak</span>
         </div>
       </div>
 
-      <div id="subjectPillarsGrid" class="card-grid"></div>
+      <div class="index-head">
+        <span>Subject</span>
+        <span>Progress</span>
+      </div>
+      <div id="subjectPillarsGrid" class="subject-index"></div>
     </section>
 
     <!-- VIEW 2: REVISION TRACKER -->
     <section id="trackerView" class="view">
       <div class="section-head">
         <div>
-          <div class="eyebrow">II. Spaced Repetition</div>
+          <div class="eyebrow">Spaced Repetition</div>
           <h1 class="serif-h1">Retention &amp; Schedule</h1>
         </div>
         <button id="backFromTrackerBtn" class="btn ghost btn-sm">&larr; Subjects</button>
@@ -95,7 +86,7 @@
     <section id="subjectView" class="view">
       <div class="section-head">
         <div>
-          <div class="eyebrow">Subject Workspace</div>
+          <div class="eyebrow">Subject</div>
           <div class="title-row">
             <h1 id="subjectWorkspaceTitle" class="serif-h1">Economics</h1>
             <button id="renameSubjectBtn" class="btn ghost btn-sm" title="Rename Subject">&#9998;</button>
@@ -116,10 +107,10 @@
       <!-- 2 TABS -->
       <div class="tabs">
         <button class="tab-btn active" data-subtab="essays">
-          i) Essays <span class="tab-count" id="subEssayCount">0</span>
+          Essays <span class="tab-count" id="subEssayCount">0</span>
         </button>
         <button class="tab-btn" data-subtab="practice">
-          ii) Practice Sets <span class="tab-count" id="subHscCount">0</span>
+          Practice Sets <span class="tab-count" id="subHscCount">0</span>
         </button>
       </div>
 
@@ -138,7 +129,7 @@
       <div id="subTabPractice" class="tab-panel">
         <div id="hscSetsOverview">
           <div class="toolbar">
-            <span class="muted">Timed NESA questions, reasoning hints &amp; interleaved recall.</span>
+            <span class="muted">Timed NESA questions, hints &amp; interleaved recall.</span>
             <div class="btn-group" style="margin-left:auto;">
               <button id="startBlindDrillBtn" class="btn secondary btn-sm" title="Random questions across all sets with topic hidden">Mixed Blind Drill</button>
               <button id="toggleGeneratorBtn" class="btn primary btn-sm">+ Generate Set</button>
@@ -261,7 +252,7 @@
     <section id="editorView" class="view">
       <div class="section-head">
         <div>
-          <div class="eyebrow">Essay Editor</div>
+          <div class="eyebrow">Editor</div>
           <h1 id="editorHeading" class="serif-h1">New Essay</h1>
         </div>
         <button id="cancelEditBtn" class="btn ghost btn-sm">Back</button>
@@ -279,7 +270,7 @@
 
         <div class="toolbar">
           <button id="markClozeBtn" class="btn secondary btn-sm">Wrap Cloze (Ctrl+Shift+C)</button>
-          <button id="autoClozeBtn" class="btn secondary btn-sm">Auto-Cloze Key Terms</button>
+          <button id="autoClozeBtn" class="btn secondary btn-sm">Auto-Cloze</button>
           <button id="clearClozeTagsBtn" class="btn ghost btn-sm">Clear Tags</button>
           <span id="editorWordCount" class="mono-muted" style="margin-left:auto;">0 words &middot; 0m write</span>
           <button id="saveEssayBtn" class="btn primary btn-sm">Save Essay</button>
@@ -446,7 +437,7 @@
         <p class="subtitle">All scheduled paragraphs in this essay have been logged.</p>
         <div class="btn-group" style="justify-content:center; margin-top:20px;">
           <button id="backToSubjectCompleteBtn" class="btn primary btn-sm">Back to Subject</button>
-          <button id="goToTrackerCompleteBtn" class="btn secondary btn-sm">Revision Tracker</button>
+          <button id="goToTrackerCompleteBtn" class="btn secondary btn-sm">Tracker</button>
           <button id="studyAllAgainBtn" class="btn ghost btn-sm">Practice Again</button>
         </div>
       </div>
@@ -492,6 +483,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=2"></script>
+  <script src="script.js?v=3"></script>
 </body>
 </html>
