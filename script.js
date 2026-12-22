@@ -1,4 +1,4 @@
-// ===== SAFE STORAGE HELPER =====
+// ===== SAFE STORAGE =====
 function safeLoad(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -13,7 +13,7 @@ if (typeof pdfjsLib !== "undefined") {
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-// ===== STORAGE KEYS & STATE (Preserves all existing data) =====
+// ===== STORAGE KEYS (Preserves all existing user data) =====
 const STORAGE_KEY = "essay_memoriser_srs_v2";
 const SUBJECTS_KEY = "essay_memoriser_subjects_v1";
 const SETS_KEY = "essay_memoriser_sets_v1";
@@ -33,11 +33,11 @@ const DEFAULT_SUBJECTS = [
 ];
 
 const NESA_VERB_GUIDES = {
-  Explain: "Relate cause and effect; make the relationships between things evident; provide why and/or how.",
-  Analyse: "Identify components and the relationship between them; draw out and relate implications.",
+  Explain: "Relate cause and effect; make relationships evident; provide why and/or how.",
+  Analyse: "Identify components and the relationship between them; draw out implications.",
   Assess: "Make a judgement of value, quality, outcomes, results, or size.",
   Evaluate: "Make a judgement based on criteria; determine the value of.",
-  "To what extent": "Establish a clear thesis judging the degree/limit of impact, supported by balanced evidence.",
+  "To what extent": "Establish a clear thesis judging the degree/limit of impact with balanced evidence.",
   Discuss: "Identify issues and provide points for and/or against.",
   "Compare and contrast": "Show how things are similar AND different.",
 };
@@ -68,16 +68,19 @@ let hscQuestions = safeLoad(HSC_KEY, []).map((h) => ({
 let reviewHistory = safeLoad(HISTORY_KEY, []);
 if (!Array.isArray(reviewHistory)) reviewHistory = [];
 
+// UI State
 let activeSubject = subjects[0] || "Economics";
 let activeSetFilter = "All";
 let activeSubSetFilter = "All";
 let activeSubTab = "essays";
 let openHscSetName = null;
+let isBlindDrillMode = false;
+let blindDrillIds = [];
 let drillMissedOnly = false;
 let missedMcqIds = new Set();
 let editingDeckId = null;
 
-// Essay Study State
+// Study State
 let activeDeckId = null;
 let studyQueue = [];
 let currentCard = null;
@@ -92,7 +95,7 @@ let vanishMaskIndices = new Set();
 let currentAdaptPrompt = "";
 const activeTimers = {};
 
-// ===== DOM ELEMENTS =====
+// ===== DOM =====
 const views = {
   home: document.getElementById("homeView"),
   tracker: document.getElementById("trackerView"),
@@ -147,6 +150,9 @@ const bottomSubSetLabel = document.getElementById("bottomSubSetLabel");
 const subSetFilterBar = document.getElementById("subSetFilterBar");
 const addSubSetBtn = document.getElementById("addSubSetBtn");
 
+const startBlindDrillBtn = document.getElementById("startBlindDrillBtn");
+const toggleGeneratorBtn = document.getElementById("toggleGeneratorBtn");
+const closeGeneratorBtn = document.getElementById("closeGeneratorBtn");
 const hscGeneratorBox = document.getElementById("hscGeneratorBox");
 const genType = document.getElementById("genType");
 const genSetName = document.getElementById("genSetName");
@@ -229,6 +235,7 @@ const initialsHideAllBtn = document.getElementById("initialsHideAllBtn");
 
 const vanishDisplay = document.getElementById("vanishDisplay");
 const vanishReshuffleBtn = document.getElementById("vanishReshuffleBtn");
+const dictateBlindBtn = document.getElementById("dictateBlindBtn");
 const blindTypeInput = document.getElementById("blindTypeInput");
 const checkBlindTypeBtn = document.getElementById("checkBlindTypeBtn");
 const clearBlindTypeBtn = document.getElementById("clearBlindTypeBtn");
@@ -246,6 +253,48 @@ const timeHard = document.getElementById("timeHard");
 const timeGood = document.getElementById("timeGood");
 const timeEasy = document.getElementById("timeEasy");
 
+// ===== VOICE DICTATION HELPER =====
+let activeRecognition = null;
+function attachDictation(btn, targetTextarea) {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    btn.title = "Voice dictation not supported in this browser";
+    btn.style.opacity = "0.4";
+    return;
+  }
+  btn.addEventListener("click", () => {
+    if (activeRecognition && btn.classList.contains("recording")) {
+      activeRecognition.stop();
+      return;
+    }
+    if (activeRecognition) activeRecognition.stop();
+    const rec = new SpeechRec();
+    rec.lang = "en-AU";
+    rec.continuous = true;
+    rec.interimResults = false;
+    activeRecognition = rec;
+    btn.classList.add("recording");
+    btn.innerHTML = "&#9632; Stop";
+    rec.onresult = (e) => {
+      let transcript = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) transcript += e.results[i][0].transcript + " ";
+      }
+      if (transcript) {
+        targetTextarea.value = (targetTextarea.value + " " + transcript).trim();
+        targetTextarea.dispatchEvent(new Event("input"));
+      }
+    };
+    rec.onend = () => {
+      btn.classList.remove("recording");
+      btn.innerHTML = "&#127908; Dictate";
+      if (activeRecognition === rec) activeRecognition = null;
+    };
+    rec.start();
+  });
+}
+attachDictation(dictateBlindBtn, blindTypeInput);
+
 // ===== HELPERS =====
 function getSetsForSubject(subj) {
   if (!Array.isArray(subjectSets[subj])) subjectSets[subj] = [];
@@ -259,9 +308,7 @@ function ensureSetExists(subj, setName) {
   return clean;
 }
 
-function subSetKey(subj, setName) {
-  return `${subj}::${setName}`;
-}
+function subSetKey(subj, setName) { return `${subj}::${setName}`; }
 
 function getSubSetsForSet(subj, setName) {
   const key = subSetKey(subj, setName);
@@ -307,9 +354,12 @@ function clearAllTimers() {
 
 function showView(name) {
   clearAllTimers();
+  if (activeRecognition) activeRecognition.stop();
   document.body.style.overflow = "";
   Object.values(views).forEach((v) => v.classList.remove("active"));
   views[name].classList.add("active");
+  navHomeBtn.classList.toggle("active", name === "home" || name === "subject");
+  navTrackerBtn.classList.toggle("active", name === "tracker");
   if (name === "home") renderHome();
   if (name === "tracker") renderTracker();
   if (name === "subject") renderSubjectWorkspace();
@@ -340,10 +390,7 @@ function shuffleArray(arr) {
   return copy;
 }
 
-function formatInterval(days) {
-  if (days < 1) return `${Math.round(days * 24)}h`;
-  return `${Math.round(days)}d`;
-}
+function formatInterval(days) { return days < 1 ? `${Math.round(days * 24)}h` : `${Math.round(days)}d`; }
 
 function formatDueCountdown(dueMs) {
   const diff = dueMs - Date.now();
@@ -351,23 +398,16 @@ function formatDueCountdown(dueMs) {
   const hrs = diff / 3600000;
   if (hrs < 24) return `In ${Math.max(1, Math.round(hrs))}h`;
   const days = Math.round(hrs / 24);
-  if (days === 1) return "Tomorrow";
-  return `In ${days} days`;
+  return days === 1 ? "Tomorrow" : `In ${days} days`;
 }
 
 function formatClock(totalSeconds) {
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = totalSeconds % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
 function setBanner(el, type, htmlContent) {
-  if (!htmlContent) {
-    el.className = "feedback-banner hidden";
-    el.innerHTML = "";
-    return;
-  }
-  el.className = `feedback-banner ${type}`;
+  if (!htmlContent) { el.className = "banner hidden"; el.innerHTML = ""; return; }
+  el.className = `banner ${type}`;
   el.innerHTML = htmlContent;
 }
 
@@ -381,9 +421,9 @@ function groupBySet(items) {
   return map;
 }
 
-// ===== FLOATING BOTTOM SUB-SET BAR =====
+// ===== BOTTOM SUB-SET DOCK =====
 function renderBottomSubSetBar() {
-  const currentSet = openHscSetName || (activeSetFilter !== "All" ? activeSetFilter : null);
+  const currentSet = !isBlindDrillMode && (openHscSetName || (activeSetFilter !== "All" ? activeSetFilter : null));
   const inSubjectView = views.subject.classList.contains("active");
   if (!inSubjectView || !currentSet) {
     bottomSubSetBar.classList.add("hidden");
@@ -392,15 +432,11 @@ function renderBottomSubSetBar() {
   }
   bottomSubSetBar.classList.remove("hidden");
   document.body.classList.add("has-bottom-dock");
-  bottomSubSetLabel.textContent = `${currentSet} Sub-sets`;
+  bottomSubSetLabel.textContent = `${currentSet}`;
 
   const subNames = new Set(getSubSetsForSet(activeSubject, currentSet));
-  decks
-    .filter((d) => d.subject === activeSubject && (d.set || "Uncategorised") === currentSet && d.subSet)
-    .forEach((d) => subNames.add(d.subSet));
-  hscQuestions
-    .filter((h) => h.subject === activeSubject && (h.set || "Uncategorised") === currentSet && h.subSet)
-    .forEach((h) => subNames.add(h.subSet));
+  decks.filter((d) => d.subject === activeSubject && (d.set || "Uncategorised") === currentSet && d.subSet).forEach((d) => subNames.add(d.subSet));
+  hscQuestions.filter((h) => h.subject === activeSubject && (h.set || "Uncategorised") === currentSet && h.subSet).forEach((h) => subNames.add(h.subSet));
 
   subSetFilterBar.innerHTML = "";
   const allBtn = document.createElement("button");
@@ -412,11 +448,7 @@ function renderBottomSubSetBar() {
   Array.from(subNames).forEach((subName) => {
     const pill = document.createElement("button");
     pill.className = `set-pill ${activeSubSetFilter === subName ? "active" : ""}`;
-    pill.innerHTML = `
-      <span>${escapeHTML(subName)}</span>
-      <span class="set-pill-act ren" title="Rename sub-set">&#9998;</span>
-      <span class="set-pill-act del" title="Delete sub-set">&times;</span>
-    `;
+    pill.innerHTML = `<span>${escapeHTML(subName)}</span><span class="set-pill-act ren" title="Rename">&#9998;</span><span class="set-pill-act del" title="Delete">&times;</span>`;
     pill.addEventListener("click", (e) => {
       if (e.target.classList.contains("ren")) {
         e.stopPropagation();
@@ -425,25 +457,20 @@ function renderBottomSubSetBar() {
         const trimmed = next.trim();
         const list = getSubSetsForSet(activeSubject, currentSet);
         const idx = list.indexOf(subName);
-        if (idx !== -1) list[idx] = trimmed;
-        else list.push(trimmed);
+        if (idx !== -1) list[idx] = trimmed; else list.push(trimmed);
         decks.forEach((d) => { if (d.subject === activeSubject && d.set === currentSet && d.subSet === subName) d.subSet = trimmed; });
         hscQuestions.forEach((h) => { if (h.subject === activeSubject && h.set === currentSet && h.subSet === subName) h.subSet = trimmed; });
         if (activeSubSetFilter === subName) activeSubSetFilter = trimmed;
-        saveAll();
-        renderSubjectWorkspace();
-        return;
+        saveAll(); renderSubjectWorkspace(); return;
       }
       if (e.target.classList.contains("del")) {
         e.stopPropagation();
-        if (!confirm(`Remove sub-set "${subName}"? Items inside will stay in "${currentSet}".`)) return;
+        if (!confirm(`Remove sub-set "${subName}"?`)) return;
         subjectSubSets[subSetKey(activeSubject, currentSet)] = getSubSetsForSet(activeSubject, currentSet).filter((s) => s !== subName);
         decks.forEach((d) => { if (d.subject === activeSubject && d.set === currentSet && d.subSet === subName) d.subSet = ""; });
         hscQuestions.forEach((h) => { if (h.subject === activeSubject && h.set === currentSet && h.subSet === subName) h.subSet = ""; });
         if (activeSubSetFilter === subName) activeSubSetFilter = "All";
-        saveAll();
-        renderSubjectWorkspace();
-        return;
+        saveAll(); renderSubjectWorkspace(); return;
       }
       activeSubSetFilter = subName;
       renderSubjectWorkspace();
@@ -455,15 +482,17 @@ function renderBottomSubSetBar() {
 addSubSetBtn.addEventListener("click", () => {
   const currentSet = openHscSetName || (activeSetFilter !== "All" ? activeSetFilter : null);
   if (!currentSet) return;
-  const name = prompt(`Enter a new Sub-set name inside "${currentSet}":`);
+  const name = prompt(`New Sub-set inside "${currentSet}":`);
   if (!name || !name.trim()) return;
-  const clean = ensureSubSetExists(activeSubject, currentSet, name);
-  activeSubSetFilter = clean;
+  activeSubSetFilter = ensureSubSetExists(activeSubject, currentSet, name);
   saveAll();
   renderSubjectWorkspace();
 });
 
-// ===== GENERATOR TYPE TOGGLE =====
+// ===== GENERATOR TOGGLES =====
+toggleGeneratorBtn.addEventListener("click", () => hscGeneratorBox.classList.toggle("hidden"));
+closeGeneratorBtn.addEventListener("click", () => hscGeneratorBox.classList.add("hidden"));
+
 function updateGenTypeUI() {
   const isMcq = genType.value === "mcq";
   genMarkRangeWrap.classList.toggle("hidden", isMcq);
@@ -474,50 +503,37 @@ function updateGenTypeUI() {
 genType.addEventListener("change", updateGenTypeUI);
 updateGenTypeUI();
 
-// ===== RETENTION & STREAK ANALYTICS =====
+// ===== ANALYTICS =====
 function getOverallRetention() {
-  if (reviewHistory.length === 0) return null;
-  const passed = reviewHistory.filter((r) => r.rating !== "again").length;
-  return Math.round((passed / reviewHistory.length) * 100);
+  if (!reviewHistory.length) return null;
+  return Math.round((reviewHistory.filter((r) => r.rating !== "again").length / reviewHistory.length) * 100);
 }
-
 function getDeckRetention(deckId) {
   const logs = reviewHistory.filter((r) => r.deckId === deckId);
-  if (logs.length === 0) return null;
-  const passed = logs.filter((r) => r.rating !== "again").length;
-  return Math.round((passed / logs.length) * 100);
+  return logs.length ? Math.round((logs.filter((r) => r.rating !== "again").length / logs.length) * 100) : null;
 }
-
 function getDeckMastery(deck) {
-  if (!deck.cards || deck.cards.length === 0) return 0;
-  const totalScore = deck.cards.reduce((sum, c) => sum + Math.min(1, (c.interval || 0) / 7), 0);
-  return Math.round((totalScore / deck.cards.length) * 100);
+  if (!deck.cards || !deck.cards.length) return 0;
+  return Math.round((deck.cards.reduce((s, c) => s + Math.min(1, (c.interval || 0) / 7), 0) / deck.cards.length) * 100);
 }
-
 function getDeckNextDue(deck) {
-  if (!deck.cards || deck.cards.length === 0) return Date.now();
-  return Math.min(...deck.cards.map((c) => c.due || Date.now()));
+  return deck.cards && deck.cards.length ? Math.min(...deck.cards.map((c) => c.due || Date.now())) : Date.now();
 }
-
 function getStudyStreak() {
-  if (reviewHistory.length === 0) return 0;
+  if (!reviewHistory.length) return 0;
   const daySet = new Set(reviewHistory.map((r) => new Date(r.ts).toISOString().slice(0, 10)));
   let streak = 0;
   const d = new Date();
   if (!daySet.has(d.toISOString().slice(0, 10))) d.setDate(d.getDate() - 1);
-  while (daySet.has(d.toISOString().slice(0, 10))) {
-    streak++;
-    d.setDate(d.getDate() - 1);
-  }
+  while (daySet.has(d.toISOString().slice(0, 10))) { streak++; d.setDate(d.getDate() - 1); }
   return streak;
 }
 
-// ===== REVISION TRACKER =====
+// ===== TRACKER =====
 function renderTracker() {
   const ret = getOverallRetention();
   const streak = getStudyStreak();
-  let totalParas = 0;
-  let masteredParas = 0;
+  let totalParas = 0, masteredParas = 0;
   decks.forEach((d) => {
     totalParas += d.cards.length;
     masteredParas += d.cards.filter((c) => (c.interval || 0) >= 7).length;
@@ -532,18 +548,14 @@ function renderTracker() {
   trackerSubjectFilter.innerHTML = `<option value="All">All Subjects</option>`;
   subjects.forEach((s) => {
     const opt = document.createElement("option");
-    opt.value = s;
-    opt.textContent = s;
+    opt.value = s; opt.textContent = s;
     if (s === currentFilter) opt.selected = true;
     trackerSubjectFilter.appendChild(opt);
   });
 
-  const filtered = decks
-    .filter((d) => currentFilter === "All" || d.subject === currentFilter)
-    .sort((a, b) => getDeckNextDue(a) - getDeckNextDue(b));
-
-  if (filtered.length === 0) {
-    trackerScheduleList.innerHTML = `<div class="empty-state">No essays to track yet. Add an essay inside any subject to start scheduling revisions.</div>`;
+  const filtered = decks.filter((d) => currentFilter === "All" || d.subject === currentFilter).sort((a, b) => getDeckNextDue(a) - getDeckNextDue(b));
+  if (!filtered.length) {
+    trackerScheduleList.innerHTML = `<div class="empty-state">No essays scheduled yet.</div>`;
     return;
   }
 
@@ -559,64 +571,52 @@ function renderTracker() {
     const row = document.createElement("div");
     row.className = `tracker-row ${isDue ? "due-now" : ""}`;
     row.innerHTML = `
-      <div style="flex:1; min-width:240px;">
-        <div class="study-title-row" style="margin-bottom:4px;">
-          <span class="subject-badge">${escapeHTML(deck.subject)}</span>
-          <span class="set-badge">${escapeHTML(deck.set || "Uncategorised")}</span>
-          <strong style="color:#fff; font-size:0.98rem;">${escapeHTML(deck.title)}</strong>
+      <div style="flex:1; min-width:220px;">
+        <div class="title-row" style="margin-bottom:4px;">
+          <span class="tag">${escapeHTML(deck.subject)}</span>
+          <span class="tag muted-tag">${escapeHTML(deck.set || "Uncategorised")}</span>
+          <strong style="font-size:0.95rem;">${escapeHTML(deck.title)}</strong>
         </div>
         <div class="deck-meta">
-          <span class="due-tag ${isDue ? "" : "clear"}">${
-            isDue ? `${dueCount} paragraph${dueCount === 1 ? "" : "s"} due now` : `Next revision: ${formatDueCountdown(nextDue)}`
-          }</span>
-          <span>&bull;</span>
-          <span>Mastery: <strong>${mastery}%</strong></span>
-          <span>&bull;</span>
-          <span>Retention: <strong>${deckRet !== null ? `${deckRet}%` : "No reviews yet"}</strong></span>
+          <span class="${isDue ? "due-text" : ""}">${isDue ? `${dueCount} due now` : `Next: ${formatDueCountdown(nextDue)}`}</span>
+          <span>&middot;</span>
+          <span>Mastery ${mastery}%</span>
+          <span>&middot;</span>
+          <span>Retention ${deckRet !== null ? `${deckRet}%` : "--"}</span>
         </div>
-        <div class="mastery-bar-wrap">
-          <div class="mastery-bar-fill" style="width:${mastery}%;"></div>
-        </div>
+        <div class="mastery-bar"><div class="mastery-fill" style="width:${mastery}%;"></div></div>
       </div>
       <button class="btn ${isDue ? "primary" : "secondary"} btn-sm revise-now-btn">
-        ${isDue ? `Revise Due (${dueCount})` : "Practice Early"}
+        ${isDue ? `Revise (${dueCount})` : "Practice"}
       </button>
     `;
-    row.querySelector(".revise-now-btn").addEventListener("click", () => {
-      activeSubject = deck.subject;
-      startStudy(deck.id, isDue);
-    });
+    row.querySelector(".revise-now-btn").addEventListener("click", () => { activeSubject = deck.subject; startStudy(deck.id, isDue); });
     trackerScheduleList.appendChild(row);
   });
 }
 trackerSubjectFilter.addEventListener("change", renderTracker);
 
-// ===== RENAME & DELETE SUBJECTS / SETS =====
+// ===== SUBJECT & SET MANAGEMENT =====
 function renameSubject(oldName) {
   const next = prompt(`Rename subject "${oldName}" to:`, oldName);
-  if (!next) return;
+  if (!next || !next.trim() || next.trim() === oldName) return;
   const trimmed = next.trim();
-  if (!trimmed || trimmed === oldName) return;
-  if (subjects.includes(trimmed)) { alert("A subject with that name already exists."); return; }
+  if (subjects.includes(trimmed)) { alert("Subject already exists."); return; }
   subjects = subjects.map((s) => (s === oldName ? trimmed : s));
   subjectSets[trimmed] = subjectSets[oldName] || [];
   delete subjectSets[oldName];
   Object.keys(subjectSubSets).forEach((k) => {
-    if (k.startsWith(`${oldName}::`)) {
-      subjectSubSets[subSetKey(trimmed, k.slice(oldName.length + 2))] = subjectSubSets[k];
-      delete subjectSubSets[k];
-    }
+    if (k.startsWith(`${oldName}::`)) { subjectSubSets[subSetKey(trimmed, k.slice(oldName.length + 2))] = subjectSubSets[k]; delete subjectSubSets[k]; }
   });
   decks.forEach((d) => { if (d.subject === oldName) d.subject = trimmed; });
   hscQuestions.forEach((h) => { if (h.subject === oldName) h.subject = trimmed; });
   if (activeSubject === oldName) activeSubject = trimmed;
   saveAll();
-  if (views.subject.classList.contains("active")) renderSubjectWorkspace();
-  else renderHome();
+  views.subject.classList.contains("active") ? renderSubjectWorkspace() : renderHome();
 }
 
 function deleteSubject(subj) {
-  if (!confirm(`Delete "${subj}" and all of its essays and practice questions?`)) return;
+  if (!confirm(`Delete "${subj}" and all of its essays and practice sets?`)) return;
   subjects = subjects.filter((s) => s !== subj);
   delete subjectSets[subj];
   Object.keys(subjectSubSets).forEach((k) => { if (k.startsWith(`${subj}::`)) delete subjectSubSets[k]; });
@@ -629,18 +629,13 @@ function deleteSubject(subj) {
 
 function renameSet(subj, oldSetName) {
   const next = prompt(`Rename set "${oldSetName}" to:`, oldSetName);
-  if (!next) return;
+  if (!next || !next.trim() || next.trim() === oldSetName) return;
   const trimmed = next.trim();
-  if (!trimmed || trimmed === oldSetName) return;
   const list = getSetsForSubject(subj);
   const idx = list.indexOf(oldSetName);
-  if (idx !== -1) list[idx] = trimmed;
-  else if (!list.includes(trimmed)) list.push(trimmed);
+  if (idx !== -1) list[idx] = trimmed; else if (!list.includes(trimmed)) list.push(trimmed);
   const oldKey = subSetKey(subj, oldSetName);
-  if (subjectSubSets[oldKey]) {
-    subjectSubSets[subSetKey(subj, trimmed)] = subjectSubSets[oldKey];
-    delete subjectSubSets[oldKey];
-  }
+  if (subjectSubSets[oldKey]) { subjectSubSets[subSetKey(subj, trimmed)] = subjectSubSets[oldKey]; delete subjectSubSets[oldKey]; }
   decks.forEach((d) => { if (d.subject === subj && d.set === oldSetName) d.set = trimmed; });
   hscQuestions.forEach((h) => { if (h.subject === subj && h.set === oldSetName) h.set = trimmed; });
   if (activeSetFilter === oldSetName) activeSetFilter = trimmed;
@@ -650,7 +645,7 @@ function renameSet(subj, oldSetName) {
 }
 
 function deleteSet(subj, setName) {
-  if (!confirm(`Remove set "${setName}"? (Items inside will move to "Uncategorised".)`)) return;
+  if (!confirm(`Remove set "${setName}"? Items inside will move to "Uncategorised".`)) return;
   subjectSets[subj] = getSetsForSubject(subj).filter((s) => s !== setName);
   delete subjectSubSets[subSetKey(subj, setName)];
   decks.forEach((d) => { if (d.subject === subj && d.set === setName) { d.set = "Uncategorised"; d.subSet = ""; } });
@@ -677,34 +672,30 @@ navSettingsBtn.addEventListener("click", () => {
   settingsStatus.textContent = "";
   settingsModal.classList.remove("hidden");
 });
-
 closeSettingsBtn.addEventListener("click", () => settingsModal.classList.add("hidden"));
 
 saveSettingsBtn.addEventListener("click", () => {
   localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim());
   localStorage.setItem(API_MODEL_STORAGE, apiModelInput.value.trim() || DEFAULT_MODEL);
-  settingsStatus.textContent = "Settings saved!";
+  settingsStatus.textContent = "Saved.";
   settingsStatus.style.color = "var(--success)";
-  setTimeout(() => settingsModal.classList.add("hidden"), 600);
+  setTimeout(() => settingsModal.classList.add("hidden"), 500);
 });
 
 clearApiKeyBtn.addEventListener("click", () => {
   localStorage.removeItem(API_KEY_STORAGE);
   apiKeyInput.value = "";
-  settingsStatus.textContent = "API key removed. Offline mode active.";
+  settingsStatus.textContent = "API key removed.";
   settingsStatus.style.color = "var(--muted)";
 });
 
 exportBackupBtn.addEventListener("click", () => {
-  const payload = { subjects, subjectSets, subjectSubSets, decks, hscQuestions, reviewHistory };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ subjects, subjectSets, subjectSubSets, decks, hscQuestions, reviewHistory }, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url;
-  a.download = `hsc-study-hub-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
+  a.href = url; a.download = `hsc-harness-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   URL.revokeObjectURL(url);
-  settingsStatus.textContent = "Backup exported!";
+  settingsStatus.textContent = "Backup exported.";
   settingsStatus.style.color = "var(--success)";
 });
 
@@ -722,33 +713,31 @@ importBackupInput.addEventListener("change", (e) => {
       if (Array.isArray(data.hscQuestions)) hscQuestions = data.hscQuestions;
       if (Array.isArray(data.reviewHistory)) reviewHistory = data.reviewHistory;
       saveAll();
-      settingsStatus.textContent = "Backup restored!";
+      settingsStatus.textContent = "Restored.";
       settingsStatus.style.color = "var(--success)";
       renderHome();
-    } catch (err) {
+    } catch {
       settingsStatus.textContent = "Invalid backup file.";
-      settingsStatus.style.color = "var(--danger)";
+      settingsStatus.style.color = "var(--scarlet)";
     }
   };
   reader.readAsText(file);
   e.target.value = "";
 });
 
-// ===== HOME PAGE =====
+// ===== HOME =====
 function renderHome() {
   const now = Date.now();
   let totalDue = 0;
   decks.forEach((d) => { totalDue += d.cards.filter((c) => c.due <= now).length; });
   const ret = getOverallRetention();
-  const streak = getStudyStreak();
-
   totalDueStat.textContent = totalDue;
   homeRetentionStat.textContent = ret !== null ? `${ret}%` : "--%";
-  homeStreakStat.textContent = `${streak}d`;
+  homeStreakStat.textContent = `${getStudyStreak()}d`;
 
   subjectPillarsGrid.innerHTML = "";
-  if (subjects.length === 0) {
-    subjectPillarsGrid.innerHTML = `<div class="empty-state">No subjects yet. Click <strong>+ Add Subject</strong> to create your first pillar.</div>`;
+  if (!subjects.length) {
+    subjectPillarsGrid.innerHTML = `<div class="empty-state">No subjects yet. Click <strong>+ Subject</strong> above to begin.</div>`;
     return;
   }
 
@@ -764,73 +753,53 @@ function renderHome() {
     card.innerHTML = `
       <div class="pillar-top">
         <div class="pillar-name">${escapeHTML(subj)}</div>
-        <div class="pillar-right-badges">
-          <span class="pillar-due-badge ${dueCount === 0 ? "clear" : ""}">${dueCount} due</span>
-          <button class="icon-circle-btn rename-subj-btn" title="Rename ${escapeHTML(subj)}">&#9998;</button>
-          <button class="icon-circle-btn danger-icon del-subj-btn" title="Delete ${escapeHTML(subj)}">&times;</button>
+        <div class="title-row" style="gap:4px;">
+          <span class="due-pill ${dueCount === 0 ? "clear" : ""}">${dueCount} due</span>
+          <button class="icon-btn rename-subj-btn" title="Rename">&#9998;</button>
+          <button class="icon-btn del del-subj-btn" title="Delete">&times;</button>
         </div>
       </div>
-      <div class="pillar-stats">
-        <div class="pillar-stat-box">
-          <span class="pillar-stat-val">${subjDecks.length}</span>
-          <span class="pillar-stat-lbl">Essays</span>
-        </div>
-        <div class="pillar-stat-box">
-          <span class="pillar-stat-val">${subjHsc.length}</span>
-          <span class="pillar-stat-lbl">HSC Questions</span>
-        </div>
+      <div class="pillar-meta">
+        <span>${subjDecks.length} essay${subjDecks.length === 1 ? "" : "s"}</span>
+        <span>&middot;</span>
+        <span>${subjHsc.length} question${subjHsc.length === 1 ? "" : "s"}</span>
       </div>
-      <div class="pillar-footer">
-        <span>${setCount} Set${setCount === 1 ? "" : "s"} &bull; Open Hub</span>
+      <div class="pillar-foot">
+        <span>${setCount} set${setCount === 1 ? "" : "s"}</span>
         <span>&rarr;</span>
       </div>
     `;
-
     card.querySelector(".rename-subj-btn").addEventListener("click", (e) => { e.stopPropagation(); renameSubject(subj); });
     card.querySelector(".del-subj-btn").addEventListener("click", (e) => { e.stopPropagation(); deleteSubject(subj); });
     card.addEventListener("click", () => {
-      activeSubject = subj;
-      activeSetFilter = "All";
-      activeSubSetFilter = "All";
-      activeSubTab = "essays";
-      openHscSetName = null;
+      activeSubject = subj; activeSetFilter = "All"; activeSubSetFilter = "All"; activeSubTab = "essays"; openHscSetName = null; isBlindDrillMode = false;
       setBanner(subjectStatusBanner, "", "");
       showView("subject");
     });
-
     subjectPillarsGrid.appendChild(card);
   });
 }
 
 navAddSubjectBtn.addEventListener("click", () => {
-  const name = prompt("Enter a new subject name (e.g. Modern History, Chemistry):");
+  const name = prompt("New subject name (e.g. Modern History, Chemistry):");
   if (!name || !name.trim()) return;
   const trimmed = name.trim();
-  if (!subjects.includes(trimmed)) {
-    subjects.push(trimmed);
-    getSetsForSubject(trimmed);
-    saveAll();
-  }
-  activeSubject = trimmed;
-  activeSetFilter = "All";
-  activeSubSetFilter = "All";
-  openHscSetName = null;
+  if (!subjects.includes(trimmed)) { subjects.push(trimmed); getSetsForSubject(trimmed); saveAll(); }
+  activeSubject = trimmed; activeSetFilter = "All"; activeSubSetFilter = "All"; openHscSetName = null; isBlindDrillMode = false;
   showView("subject");
 });
 
 // ===== SUBJECT WORKSPACE =====
 function switchSubTab(tabName) {
   activeSubTab = tabName;
-  document.querySelectorAll(".hub-tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.subtab === tabName));
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.subtab === tabName));
   document.getElementById("subTabEssays").classList.toggle("active", tabName === "essays");
   document.getElementById("subTabPractice").classList.toggle("active", tabName === "practice");
 }
 
-document.querySelectorAll(".hub-tab-btn").forEach((btn) => {
+document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    openHscSetName = null;
-    drillMissedOnly = false;
-    activeSubSetFilter = "All";
+    openHscSetName = null; isBlindDrillMode = false; drillMissedOnly = false; activeSubSetFilter = "All";
     switchSubTab(btn.dataset.subtab);
     renderSubjectWorkspace();
   });
@@ -844,29 +813,18 @@ function renderSetBar() {
   setFilterBar.innerHTML = "";
   const allBtn = document.createElement("button");
   allBtn.className = `set-pill ${activeSetFilter === "All" ? "active" : ""}`;
-  allBtn.textContent = "All Sets";
-  allBtn.addEventListener("click", () => {
-    activeSetFilter = "All";
-    activeSubSetFilter = "All";
-    openHscSetName = null;
-    renderSubjectWorkspace();
-  });
+  allBtn.textContent = "All";
+  allBtn.addEventListener("click", () => { activeSetFilter = "All"; activeSubSetFilter = "All"; openHscSetName = null; isBlindDrillMode = false; renderSubjectWorkspace(); });
   setFilterBar.appendChild(allBtn);
 
   Array.from(setNames).forEach((setName) => {
     const pill = document.createElement("button");
     pill.className = `set-pill ${activeSetFilter === setName ? "active" : ""}`;
-    pill.innerHTML = `
-      <span>${escapeHTML(setName)}</span>
-      <span class="set-pill-act ren" title="Rename set">&#9998;</span>
-      <span class="set-pill-act del" title="Delete set">&times;</span>
-    `;
+    pill.innerHTML = `<span>${escapeHTML(setName)}</span><span class="set-pill-act ren" title="Rename">&#9998;</span><span class="set-pill-act del" title="Delete">&times;</span>`;
     pill.addEventListener("click", (e) => {
       if (e.target.classList.contains("ren")) { e.stopPropagation(); renameSet(activeSubject, setName); return; }
       if (e.target.classList.contains("del")) { e.stopPropagation(); deleteSet(activeSubject, setName); return; }
-      activeSetFilter = setName;
-      activeSubSetFilter = "All";
-      openHscSetName = null;
+      activeSetFilter = setName; activeSubSetFilter = "All"; openHscSetName = null; isBlindDrillMode = false;
       renderSubjectWorkspace();
     });
     setFilterBar.appendChild(pill);
@@ -874,10 +832,9 @@ function renderSetBar() {
 }
 
 addSetBtn.addEventListener("click", () => {
-  const name = prompt(`Enter a new Set / Topic name for ${activeSubject}:`);
+  const name = prompt(`New Set / Topic for ${activeSubject}:`);
   if (!name || !name.trim()) return;
-  const clean = ensureSetExists(activeSubject, name);
-  activeSetFilter = clean;
+  activeSetFilter = ensureSetExists(activeSubject, name);
   activeSubSetFilter = "All";
   saveAll();
   renderSubjectWorkspace();
@@ -885,12 +842,10 @@ addSetBtn.addEventListener("click", () => {
 
 function populateSetSelect(selectEl, subj, selectedVal) {
   const sets = getSetsForSubject(subj);
-  const options = sets.length ? sets : ["Uncategorised"];
   selectEl.innerHTML = "";
-  options.forEach((s) => {
+  (sets.length ? sets : ["Uncategorised"]).forEach((s) => {
     const opt = document.createElement("option");
-    opt.value = s;
-    opt.textContent = s;
+    opt.value = s; opt.textContent = s;
     if (s === selectedVal) opt.selected = true;
     selectEl.appendChild(opt);
   });
@@ -903,80 +858,62 @@ function renderSubjectWorkspace() {
   renderSetBar();
   renderBottomSubSetBar();
 
-  const matchesSet = (item) => {
-    const setOk = activeSetFilter === "All" || (item.set || "Uncategorised") === activeSetFilter;
-    const subOk = activeSubSetFilter === "All" || (item.subSet || "") === activeSubSetFilter;
-    return setOk && subOk;
-  };
+  const matchesSet = (item) =>
+    (activeSetFilter === "All" || (item.set || "Uncategorised") === activeSetFilter) &&
+    (activeSubSetFilter === "All" || (item.subSet || "") === activeSubSetFilter);
 
   const subjDecks = decks.filter((d) => d.subject === activeSubject && matchesSet(d));
   const subjHsc = hscQuestions.filter((h) => h.subject === activeSubject && matchesSet(h));
+  const allSubjHsc = hscQuestions.filter((h) => h.subject === activeSubject);
 
   subEssayCount.textContent = subjDecks.length;
   subHscCount.textContent = subjHsc.length;
+  startBlindDrillBtn.disabled = allSubjHsc.length === 0;
 
   if (activeSetFilter !== "All") genSetName.value = activeSetFilter;
   if (activeSubSetFilter !== "All") genSubSetName.value = activeSubSetFilter;
 
   // 1. ESSAYS
-  if (subjDecks.length === 0) {
-    subjectEssaysContainer.innerHTML = `<div class="empty-state">No essays in this view yet. Click <strong>+ New Essay</strong> to add one.</div>`;
+  if (!subjDecks.length) {
+    subjectEssaysContainer.innerHTML = `<div class="empty-state">No essays here yet. Click <strong>+ New Essay</strong> to add one.</div>`;
   } else {
     subjectEssaysContainer.innerHTML = "";
-    const groupedDecks = groupBySet(subjDecks);
-    Object.keys(groupedDecks).forEach((setName) => {
+    const grouped = groupBySet(subjDecks);
+    Object.keys(grouped).forEach((setName) => {
       const groupEl = document.createElement("div");
       groupEl.className = "set-group";
-      groupEl.innerHTML = `
-        <div class="set-group-header">
-          <span class="set-group-title">${escapeHTML(setName)}</span>
-          <span class="set-group-line"></span>
-        </div>
-        <div class="deck-grid"></div>
-      `;
-      const grid = groupEl.querySelector(".deck-grid");
-      groupedDecks[setName].forEach((deck) => {
+      groupEl.innerHTML = `<div class="set-group-head"><span class="set-group-title">${escapeHTML(setName)}</span><span class="set-group-line"></span></div><div class="card-grid"></div>`;
+      const grid = groupEl.querySelector(".card-grid");
+      grouped[setName].forEach((deck) => {
         const dueCount = deck.cards.filter((c) => c.due <= now).length;
         const mastery = getDeckMastery(deck);
-        const nextDueStr = formatDueCountdown(getDeckNextDue(deck));
-
         const cardEl = document.createElement("div");
         cardEl.className = "deck-card";
         cardEl.innerHTML = `
           <div>
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:4px;">
+            <div class="label-row">
               <div class="deck-title">${escapeHTML(deck.title)}</div>
-              ${deck.subSet ? `<span class="set-badge">${escapeHTML(deck.subSet)}</span>` : ""}
+              ${deck.subSet ? `<span class="tag muted-tag">${escapeHTML(deck.subSet)}</span>` : ""}
             </div>
             <div class="deck-meta">
-              <span>${deck.cards.length} paragraph${deck.cards.length === 1 ? "" : "s"}</span>
-              <span>&bull;</span>
-              <span class="due-tag ${dueCount === 0 ? "clear" : ""}">${
-                dueCount > 0 ? `${dueCount} due now` : `Next: ${nextDueStr}`
-              }</span>
+              <span>${deck.cards.length} para${deck.cards.length === 1 ? "" : "s"}</span>
+              <span>&middot;</span>
+              <span class="${dueCount > 0 ? "due-text" : ""}">${dueCount > 0 ? `${dueCount} due` : formatDueCountdown(getDeckNextDue(deck))}</span>
             </div>
-            <div class="mastery-bar-wrap" title="Mastery: ${mastery}%">
-              <div class="mastery-bar-fill" style="width:${mastery}%;"></div>
-            </div>
+            <div class="mastery-bar"><div class="mastery-fill" style="width:${mastery}%;"></div></div>
           </div>
-          <div class="deck-actions">
-            <button class="btn primary btn-sm study-due-btn" ${dueCount === 0 ? "disabled" : ""}>
-              ${dueCount > 0 ? `Study Due (${dueCount})` : "All Caught Up"}
-            </button>
-            <button class="btn secondary btn-sm study-all-btn">Practice All</button>
-            <button class="btn secondary btn-sm edit-deck-btn">Edit</button>
-            <button class="btn danger btn-sm delete-deck-btn">Delete</button>
+          <div class="btn-group">
+            <button class="btn primary btn-sm study-due-btn" ${dueCount === 0 ? "disabled" : ""}>${dueCount > 0 ? `Study (${dueCount})` : "Caught Up"}</button>
+            <button class="btn secondary btn-sm study-all-btn">All</button>
+            <button class="btn ghost btn-sm edit-deck-btn">Edit</button>
+            <button class="btn danger-ghost btn-sm delete-deck-btn">Delete</button>
           </div>
         `;
         cardEl.querySelector(".study-due-btn").addEventListener("click", () => startStudy(deck.id, true));
         cardEl.querySelector(".study-all-btn").addEventListener("click", () => startStudy(deck.id, false));
         cardEl.querySelector(".edit-deck-btn").addEventListener("click", () => openEditor(deck.id));
         cardEl.querySelector(".delete-deck-btn").addEventListener("click", () => {
-          if (confirm(`Delete "${deck.title}"?`)) {
-            decks = decks.filter((d) => d.id !== deck.id);
-            saveAll();
-            renderSubjectWorkspace();
-          }
+          if (confirm(`Delete "${deck.title}"?`)) { decks = decks.filter((d) => d.id !== deck.id); saveAll(); renderSubjectWorkspace(); }
         });
         grid.appendChild(cardEl);
       });
@@ -985,57 +922,49 @@ function renderSubjectWorkspace() {
   }
 
   // 2. PRACTICE SETS
-  if (openHscSetName) {
-    hscGeneratorBox.classList.add("hidden");
+  if (openHscSetName || isBlindDrillMode) {
     hscSetsOverview.classList.add("hidden");
     hscActiveSetView.classList.remove("hidden");
     renderActiveHscSet(openHscSetName);
   } else {
-    hscGeneratorBox.classList.remove("hidden");
     hscSetsOverview.classList.remove("hidden");
     hscActiveSetView.classList.add("hidden");
 
     const groupedHsc = groupBySet(subjHsc);
     const setNames = Object.keys(groupedHsc);
-    if (setNames.length === 0) {
-      hscSetsGrid.innerHTML = `<div class="empty-state">No practice sets yet. Choose <strong>Short Answer</strong> or <strong>Multiple Choice</strong> above and click <strong>Generate Question Set</strong>.</div>`;
+    if (!setNames.length) {
+      hscSetsGrid.innerHTML = `<div class="empty-state">No practice sets yet. Click <strong>+ Generate Set</strong> above.</div>`;
     } else {
       hscSetsGrid.innerHTML = "";
       setNames.forEach((setName) => {
         const items = groupedHsc[setName];
         const mcqCount = items.filter((i) => i.type === "mcq").length;
-        const shortCount = items.length - mcqCount;
-        const typeLabel = mcqCount > 0 && shortCount > 0 ? "Mixed Set" : mcqCount > 0 ? "Multiple Choice" : "Short Answer";
-
+        const typeLabel = mcqCount > 0 && mcqCount < items.length ? "Mixed" : mcqCount > 0 ? "MCQ" : "Short Answer";
         const cardEl = document.createElement("div");
         cardEl.className = "deck-card";
         cardEl.innerHTML = `
           <div>
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:4px;">
+            <div class="label-row">
               <div class="deck-title">${escapeHTML(setName)}</div>
-              <span class="set-badge">${typeLabel}</span>
+              <span class="tag muted-tag">${typeLabel}</span>
             </div>
             <div class="deck-meta"><span>${items.length} question${items.length === 1 ? "" : "s"}</span></div>
           </div>
-          <div class="deck-actions">
-            <button class="btn primary btn-sm open-set-btn">Open Set</button>
-            <button class="btn secondary btn-sm ren-set-btn">Rename</button>
-            <button class="btn danger btn-sm del-set-btn">Delete</button>
+          <div class="btn-group">
+            <button class="btn primary btn-sm open-set-btn">Open</button>
+            <button class="btn ghost btn-sm ren-set-btn">Rename</button>
+            <button class="btn danger-ghost btn-sm del-set-btn">Delete</button>
           </div>
         `;
         cardEl.querySelector(".open-set-btn").addEventListener("click", () => {
-          openHscSetName = setName;
-          drillMissedOnly = false;
-          missedMcqIds.clear();
-          activeSubSetFilter = "All";
+          openHscSetName = setName; isBlindDrillMode = false; drillMissedOnly = false; missedMcqIds.clear(); activeSubSetFilter = "All";
           renderSubjectWorkspace();
         });
         cardEl.querySelector(".ren-set-btn").addEventListener("click", () => renameSet(activeSubject, setName));
         cardEl.querySelector(".del-set-btn").addEventListener("click", () => {
-          if (confirm(`Delete all ${items.length} questions in "${setName}"?`)) {
+          if (confirm(`Delete "${setName}"?`)) {
             hscQuestions = hscQuestions.filter((h) => !(h.subject === activeSubject && (h.set || "Uncategorised") === setName));
-            saveAll();
-            renderSubjectWorkspace();
+            saveAll(); renderSubjectWorkspace();
           }
         });
         hscSetsGrid.appendChild(cardEl);
@@ -1044,69 +973,69 @@ function renderSubjectWorkspace() {
   }
 }
 
+startBlindDrillBtn.addEventListener("click", () => {
+  const pool = hscQuestions.filter((h) => h.subject === activeSubject);
+  if (!pool.length) return;
+  blindDrillIds = shuffleArray(pool).slice(0, 8).map((q) => q.id);
+  isBlindDrillMode = true;
+  openHscSetName = null;
+  drillMissedOnly = false;
+  missedMcqIds.clear();
+  renderSubjectWorkspace();
+});
+
 function renderActiveHscSet(setName) {
   clearAllTimers();
   document.body.style.overflow = "";
-  activeHscSetTitle.textContent = setName;
+  activeHscSetTitle.textContent = isBlindDrillMode ? "Mixed Blind Drill (Topics Hidden)" : setName;
+  renameActiveHscSetBtn.classList.toggle("hidden", isBlindDrillMode);
 
-  let items = hscQuestions.filter(
-    (h) =>
-      h.subject === activeSubject &&
-      (h.set || "Uncategorised") === setName &&
-      (activeSubSetFilter === "All" || (h.subSet || "") === activeSubSetFilter)
-  );
+  let items = isBlindDrillMode
+    ? blindDrillIds.map((id) => hscQuestions.find((h) => h.id === id)).filter(Boolean)
+    : hscQuestions.filter(
+        (h) => h.subject === activeSubject && (h.set || "Uncategorised") === setName && (activeSubSetFilter === "All" || (h.subSet || "") === activeSubSetFilter)
+      );
 
-  if (drillMissedOnly) {
-    items = items.filter((i) => i.type === "mcq" && missedMcqIds.has(i.id));
-  }
+  if (drillMissedOnly) items = items.filter((i) => i.type === "mcq" && missedMcqIds.has(i.id));
 
-  if (items.length === 0 && activeSubSetFilter === "All" && !drillMissedOnly) {
-    openHscSetName = null;
-    renderSubjectWorkspace();
-    return;
+  if (!items.length && activeSubSetFilter === "All" && !drillMissedOnly) {
+    openHscSetName = null; isBlindDrillMode = false; renderSubjectWorkspace(); return;
   }
 
   const mcqItems = items.filter((i) => i.type === "mcq");
   let mcqCorrect = 0;
 
-  if (mcqItems.length > 0) {
-    activeHscSetScore.classList.remove("hidden");
-    resetMcqSetBtn.classList.remove("hidden");
-    activeHscSetScore.textContent = `MCQ Score: 0 / ${mcqItems.length}`;
-  } else {
-    activeHscSetScore.classList.add("hidden");
-    resetMcqSetBtn.classList.add("hidden");
-  }
+  activeHscSetScore.classList.toggle("hidden", !mcqItems.length);
+  resetMcqSetBtn.classList.toggle("hidden", !mcqItems.length);
+  if (mcqItems.length) activeHscSetScore.textContent = `0 / ${mcqItems.length}`;
 
   drillMissedMcqBtn.classList.toggle("hidden", missedMcqIds.size === 0 && !drillMissedOnly);
   drillMissedMcqBtn.textContent = drillMissedOnly ? "Show All" : `Drill Missed (${missedMcqIds.size})`;
 
   hscActiveQuestionsList.innerHTML = "";
-  if (items.length === 0) {
+  if (!items.length) {
     hscActiveQuestionsList.innerHTML = `<div class="empty-state">No questions in this filter.</div>`;
     return;
   }
 
   items.forEach((q, idx) => {
-    // MULTIPLE CHOICE
     if (q.type === "mcq") {
       const el = document.createElement("div");
       el.className = "hsc-item";
       const letters = ["A", "B", "C", "D"];
       const opts = Array.isArray(q.options) ? q.options : [];
-
       el.innerHTML = `
-        <div class="hsc-item-header">
-          <div class="study-title-row">
-            <span class="subject-badge">MCQ #${idx + 1}</span>
-            <span class="hsc-marks-badge">1 mark</span>
-            ${q.subSet ? `<span class="set-badge">${escapeHTML(q.subSet)}</span>` : ""}
+        <div class="hsc-head">
+          <div class="title-row">
+            <span class="tag">MCQ #${idx + 1}</span>
+            <span class="mono-tag">1 mark</span>
+            ${!isBlindDrillMode && q.subSet ? `<span class="tag muted-tag">${escapeHTML(q.subSet)}</span>` : ""}
           </div>
-          <button class="btn danger btn-sm del-q-btn">Delete</button>
+          <button class="btn danger-ghost btn-sm del-q-btn">Delete</button>
         </div>
-        <div class="hsc-question-text">${escapeHTML(q.question)}</div>
+        <div class="q-text">${escapeHTML(q.question)}</div>
         <div class="mcq-options"></div>
-        <div class="hsc-detail-box hidden mcq-exp"></div>
+        <div class="detail-box hidden mcq-exp"></div>
       `;
 
       const optsWrap = el.querySelector(".mcq-options");
@@ -1116,102 +1045,107 @@ function renderActiveHscSet(setName) {
       opts.forEach((optText, optIdx) => {
         const btn = document.createElement("button");
         btn.className = "mcq-opt-btn";
-        btn.innerHTML = `<span class="mcq-letter">${letters[optIdx] || optIdx + 1}.</span><span>${escapeHTML(optText)}</span>`;
+        btn.innerHTML = `<span class="mcq-ltr">${letters[optIdx] || optIdx + 1}.</span><span>${escapeHTML(optText)}</span>`;
         btn.addEventListener("click", () => {
           if (answered) return;
           answered = true;
           const allBtns = optsWrap.querySelectorAll(".mcq-opt-btn");
           allBtns.forEach((b) => (b.disabled = true));
           if (optIdx === q.correctIndex) {
-            btn.classList.add("correct");
-            mcqCorrect++;
-            missedMcqIds.delete(q.id);
+            btn.classList.add("correct"); mcqCorrect++; missedMcqIds.delete(q.id);
           } else {
-            btn.classList.add("incorrect");
-            missedMcqIds.add(q.id);
+            btn.classList.add("incorrect"); missedMcqIds.add(q.id);
             if (allBtns[q.correctIndex]) allBtns[q.correctIndex].classList.add("correct");
           }
-          activeHscSetScore.textContent = `MCQ Score: ${mcqCorrect} / ${mcqItems.length}`;
+          activeHscSetScore.textContent = `${mcqCorrect} / ${mcqItems.length}`;
           drillMissedMcqBtn.classList.toggle("hidden", missedMcqIds.size === 0 && !drillMissedOnly);
           if (!drillMissedOnly) drillMissedMcqBtn.textContent = `Drill Missed (${missedMcqIds.size})`;
           expBox.classList.remove("hidden");
-          expBox.innerHTML = `<strong>${
-            optIdx === q.correctIndex ? "&#10003; Correct!" : `&#10007; Correct Answer: ${letters[q.correctIndex]}`
-          }</strong>\n${escapeHTML(q.explanation || "")}`;
+          const topicReveal = isBlindDrillMode ? ` · Topic: ${escapeHTML(q.set)}` : "";
+          expBox.innerHTML = `<strong>${optIdx === q.correctIndex ? "&#10003; Correct" : `&#10007; Answer: ${letters[q.correctIndex]}`}${topicReveal}</strong>\n${escapeHTML(q.explanation || "")}`;
         });
         optsWrap.appendChild(btn);
       });
 
       el.querySelector(".del-q-btn").addEventListener("click", () => {
         hscQuestions = hscQuestions.filter((item) => item.id !== q.id);
-        saveAll();
-        renderActiveHscSet(setName);
+        saveAll(); renderActiveHscSet(setName);
       });
       hscActiveQuestionsList.appendChild(el);
       return;
     }
 
-    // SHORT ANSWER / EXTENDED RESPONSE
+    // SHORT ANSWER
     const markNum = parseInt(String(q.marks).match(/\d+/)?.[0] || "5", 10);
     const defaultSeconds = Math.round(markNum * 1.8 * 60);
     let remaining = defaultSeconds;
-    const verbGuide =
-      NESA_VERB_GUIDES[q.verb] || "Directly answer the question using syllabus terminology and specific evidence.";
+    const verbGuide = NESA_VERB_GUIDES[q.verb] || "Answer directly with syllabus terminology and specific evidence.";
 
     const el = document.createElement("div");
     el.className = "hsc-item";
     el.innerHTML = `
-      <div class="hsc-item-header">
-        <div class="study-title-row">
-          <span class="subject-badge">${escapeHTML(q.verb || "HSC")}</span>
-          <span class="hsc-marks-badge">${escapeHTML(q.marks || "5 marks")}</span>
-          ${q.subSet ? `<span class="set-badge">${escapeHTML(q.subSet)}</span>` : ""}
+      <div class="hsc-head">
+        <div class="title-row">
+          <span class="tag">${escapeHTML(q.verb || "HSC")}</span>
+          <span class="mono-tag">${escapeHTML(q.marks || "5 marks")}</span>
+          ${!isBlindDrillMode && q.subSet ? `<span class="tag muted-tag">${escapeHTML(q.subSet)}</span>` : ""}
         </div>
-        <div class="hsc-timer-bar">
-          <span class="timer-display">${formatClock(remaining)}</span>
-          <button class="btn secondary btn-sm timer-toggle-btn">Start</button>
-          <button class="btn secondary btn-sm timer-reset-btn">Reset</button>
-          <button class="btn ghost-accent btn-sm fullscreen-q-btn">&#x26F6; Full Screen</button>
-        </div>
-      </div>
-      ${q.stimulus ? `<div class="hsc-stimulus-box"><div class="hsc-stimulus-label">Stimulus / Extract</div>${escapeHTML(q.stimulus)}</div>` : ""}
-      <div class="hsc-question-text">${escapeHTML(q.question)}</div>
-      <div class="hsc-verb-tip"><strong>Directive (${escapeHTML(q.verb || "HSC")}):</strong> ${escapeHTML(verbGuide)}</div>
-      <textarea class="hsc-answer-input" rows="6" placeholder="Write your exam response here..."></textarea>
-      <div class="word-count-row">
-        <span class="word-count-label">0 words</span>
         <div class="btn-group">
-          <button class="btn primary btn-sm ai-mark-btn">AI Mark</button>
-          <button class="btn secondary btn-sm smallest-hint-btn">Smallest Hint</button>
-          ${q.scaffold ? `<button class="btn secondary btn-sm toggle-scaffold-btn">Band 6 Plan</button>` : ""}
-          <button class="btn ghost-accent btn-sm toggle-criteria-btn">Marking Criteria</button>
-          <button class="btn danger btn-sm del-hsc-btn">Delete</button>
+          <span class="timer-val">${formatClock(remaining)}</span>
+          <button class="btn ghost btn-sm timer-toggle-btn">Start</button>
+          <button class="btn ghost btn-sm timer-reset-btn">&#8634;</button>
+          <button class="btn ghost btn-sm fullscreen-q-btn">&#x26F6; Focus</button>
         </div>
       </div>
-      <div class="hsc-detail-box hint-box hidden"></div>
-      <div class="hsc-detail-box ai-fb hidden"></div>
-      ${q.scaffold ? `<div class="hsc-detail-box scaffold hidden"><strong>Band 6 Scaffold / Plan:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
-      <div class="hsc-detail-box crit hidden"><strong>Marking Criteria:</strong>\n${escapeHTML(q.criteria)}</div>
+      ${q.stimulus ? `<div class="stimulus-box"><div class="stimulus-lbl">Stimulus</div>${escapeHTML(q.stimulus)}</div>` : ""}
+      <div class="q-text">${escapeHTML(q.question)}</div>
+      <div class="muted"><strong>${escapeHTML(q.verb || "HSC")}:</strong> ${escapeHTML(verbGuide)}</div>
+
+      <div class="think-box">
+        <div class="think-head">
+          <span class="think-lbl">Think out loud &mdash; plan, links, or where you're stuck</span>
+          <button class="btn ghost btn-sm smallest-hint-btn">Smallest Hint</button>
+        </div>
+        <textarea class="think-input" rows="2" placeholder="Jot down your reasoning before writing..."></textarea>
+      </div>
+
+      <div class="detail-box hint-box hidden"></div>
+
+      <textarea class="hsc-answer-input" rows="6" placeholder="Write your exam response..."></textarea>
+      <div class="label-row">
+        <span class="mono-muted word-count-label">0 words</span>
+        <div class="btn-group">
+          <button class="btn ghost btn-sm dictate-q-btn">&#127908; Dictate</button>
+          <button class="btn primary btn-sm ai-mark-btn">AI Mark</button>
+          ${q.scaffold ? `<button class="btn secondary btn-sm toggle-scaffold-btn">Band 6 Plan</button>` : ""}
+          <button class="btn ghost btn-sm toggle-criteria-btn">Criteria</button>
+          <button class="btn danger-ghost btn-sm del-hsc-btn">Delete</button>
+        </div>
+      </div>
+      <div class="detail-box ai-box ai-fb hidden"></div>
+      ${q.scaffold ? `<div class="detail-box scaffold hidden"><strong>Band 6 Plan${isBlindDrillMode ? ` (${escapeHTML(q.set)})` : ""}:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
+      <div class="detail-box crit hidden"><strong>Marking Criteria:</strong>\n${escapeHTML(q.criteria)}</div>
     `;
 
-    const timerDisp = el.querySelector(".timer-display");
+    const timerDisp = el.querySelector(".timer-val");
     const timerBtn = el.querySelector(".timer-toggle-btn");
     const resetBtn = el.querySelector(".timer-reset-btn");
     const fsBtn = el.querySelector(".fullscreen-q-btn");
-    const answerBox = el.querySelector(".hsc-answer-input");
-    const wcLabel = el.querySelector(".word-count-label");
+    const thinkBox = el.querySelector(".think-input");
     const hintBtn = el.querySelector(".smallest-hint-btn");
     const hintBox = el.querySelector(".hint-box");
+    const answerBox = el.querySelector(".hsc-answer-input");
+    const wcLabel = el.querySelector(".word-count-label");
     const critEl = el.querySelector(".crit");
     const scaffoldEl = el.querySelector(".scaffold");
-    const toggleCritBtn = el.querySelector(".toggle-criteria-btn");
-    const toggleScafBtn = el.querySelector(".toggle-scaffold-btn");
     const aiMarkBtn = el.querySelector(".ai-mark-btn");
     const aiFeedbackEl = el.querySelector(".ai-fb");
 
+    attachDictation(el.querySelector(".dictate-q-btn"), answerBox);
+
     fsBtn.addEventListener("click", () => {
       const isFs = el.classList.toggle("fullscreen-mode");
-      fsBtn.innerHTML = isFs ? "&times; Exit Full Screen" : "&#x26F6; Full Screen";
+      fsBtn.innerHTML = isFs ? "&times; Exit" : "&#x26F6; Focus";
       document.body.style.overflow = isFs ? "hidden" : "";
     });
 
@@ -1222,313 +1156,195 @@ function renderActiveHscSet(setName) {
 
     timerBtn.addEventListener("click", () => {
       if (activeTimers[q.id]) {
-        clearInterval(activeTimers[q.id]);
-        delete activeTimers[q.id];
-        timerBtn.textContent = "Resume";
+        clearInterval(activeTimers[q.id]); delete activeTimers[q.id]; timerBtn.textContent = "Resume";
       } else {
         timerBtn.textContent = "Pause";
         activeTimers[q.id] = setInterval(() => {
-          if (remaining > 0) {
-            remaining--;
-            timerDisp.textContent = formatClock(remaining);
-          } else {
-            clearInterval(activeTimers[q.id]);
-            delete activeTimers[q.id];
-            timerBtn.textContent = "Time Up!";
-          }
+          if (remaining > 0) { remaining--; timerDisp.textContent = formatClock(remaining); }
+          else { clearInterval(activeTimers[q.id]); delete activeTimers[q.id]; timerBtn.textContent = "Time Up"; }
         }, 1000);
       }
     });
 
     resetBtn.addEventListener("click", () => {
       if (activeTimers[q.id]) { clearInterval(activeTimers[q.id]); delete activeTimers[q.id]; }
-      remaining = defaultSeconds;
-      timerDisp.textContent = formatClock(remaining);
-      timerBtn.textContent = "Start";
+      remaining = defaultSeconds; timerDisp.textContent = formatClock(remaining); timerBtn.textContent = "Start";
     });
 
     hintBtn.addEventListener("click", async () => {
       hintBox.classList.remove("hidden");
       if (!localStorage.getItem(API_KEY_STORAGE)) {
-        const firstLine = (q.scaffold || "").split("\n")[0] || `Start with a direct judgement addressing "${q.verb || "the prompt"}".`;
-        hintBox.textContent = `Hint: ${firstLine}`;
+        hintBox.textContent = `Hint: ${(q.scaffold || "").split("\n")[0] || `Start with a clear judgement addressing "${q.verb || "the prompt"}".`}`;
         return;
       }
       hintBox.textContent = "Finding the smallest nudge...";
       try {
-        const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\nStudent's draft so far: "${answerBox.value.trim() || "None yet"}"\nGive ONLY a 1-2 sentence hint to unblock their next step WITHOUT giving away the answer.`;
+        const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\nStudent's reasoning so far: "${thinkBox.value.trim() || "None yet"}"\nGive ONLY a 1-2 sentence hint that unblocks their next reasoning step WITHOUT giving away the answer.`;
         hintBox.textContent = await callGeminiText(prompt);
-      } catch (err) {
+      } catch {
         hintBox.textContent = "Could not reach Gemini API.";
       }
     });
 
-    toggleCritBtn.addEventListener("click", () => critEl.classList.toggle("hidden"));
-    if (toggleScafBtn && scaffoldEl) toggleScafBtn.addEventListener("click", () => scaffoldEl.classList.toggle("hidden"));
+    el.querySelector(".toggle-criteria-btn").addEventListener("click", () => critEl.classList.toggle("hidden"));
+    const scafBtn = el.querySelector(".toggle-scaffold-btn");
+    if (scafBtn && scaffoldEl) scafBtn.addEventListener("click", () => scaffoldEl.classList.toggle("hidden"));
 
     aiMarkBtn.addEventListener("click", async () => {
-      const studentAns = answerBox.value.trim();
-      if (!studentAns) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Type an answer in the box above first."; return; }
-      if (!localStorage.getItem(API_KEY_STORAGE)) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Add a Gemini API key in AI Settings to enable instant Band 6 marking."; return; }
+      const ans = answerBox.value.trim();
+      if (!ans) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Write an answer first."; return; }
+      if (!localStorage.getItem(API_KEY_STORAGE)) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Add a Gemini API key in Settings to enable AI marking."; return; }
       aiFeedbackEl.classList.remove("hidden");
-      aiFeedbackEl.textContent = "Marking your response against strict HSC Band 6 criteria...";
+      aiFeedbackEl.textContent = "Marking against Band 6 criteria...";
       try {
-        const promptText = `You are a strict NSW HSC marker for ${activeSubject}.\n${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}\nMarking Criteria: ${q.criteria}\nStudent Response: ${studentAns}\n\nProvide:\n1. Estimated Mark out of ${q.marks}\n2. Strengths (2 concise bullet points)\n3. Exact fixes needed for full Band 6 marks (2-3 specific bullet points).`;
+        const promptText = `You are a strict NSW HSC marker for ${activeSubject}.\n${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}\nMarking Criteria: ${q.criteria}\nStudent Thinking: ${thinkBox.value.trim() || "N/A"}\nStudent Response: ${ans}\n\nProvide:\n1. Estimated Mark out of ${q.marks}\n2. Strengths (2 bullets)\n3. Exact fixes for full Band 6 marks (2-3 bullets).`;
         aiFeedbackEl.textContent = await callGeminiText(promptText);
-      } catch (err) {
-        aiFeedbackEl.textContent = "Could not reach Gemini API. Check your key or internet connection.";
+      } catch {
+        aiFeedbackEl.textContent = "Could not reach Gemini API.";
       }
     });
 
     el.querySelector(".del-hsc-btn").addEventListener("click", () => {
       document.body.style.overflow = "";
       hscQuestions = hscQuestions.filter((item) => item.id !== q.id);
-      saveAll();
-      renderActiveHscSet(setName);
+      saveAll(); renderActiveHscSet(setName);
     });
 
     hscActiveQuestionsList.appendChild(el);
   });
 }
 
-backToHscSetsBtn.addEventListener("click", () => { openHscSetName = null; drillMissedOnly = false; activeSubSetFilter = "All"; renderSubjectWorkspace(); });
+backToHscSetsBtn.addEventListener("click", () => { openHscSetName = null; isBlindDrillMode = false; drillMissedOnly = false; activeSubSetFilter = "All"; renderSubjectWorkspace(); });
 renameActiveHscSetBtn.addEventListener("click", () => { if (openHscSetName) renameSet(activeSubject, openHscSetName); });
-resetMcqSetBtn.addEventListener("click", () => { drillMissedOnly = false; missedMcqIds.clear(); if (openHscSetName) renderActiveHscSet(openHscSetName); });
-drillMissedMcqBtn.addEventListener("click", () => { drillMissedOnly = !drillMissedOnly; if (openHscSetName) renderActiveHscSet(openHscSetName); });
+resetMcqSetBtn.addEventListener("click", () => { drillMissedOnly = false; missedMcqIds.clear(); renderActiveHscSet(openHscSetName); });
+drillMissedMcqBtn.addEventListener("click", () => { drillMissedOnly = !drillMissedOnly; renderActiveHscSet(openHscSetName); });
 
-// ===== PDF / TEXT CONTEXT LOADER =====
+// ===== PDF / TEXT LOADER =====
 genContextFile.addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-    if (typeof pdfjsLib === "undefined") {
-      setBanner(subjectStatusBanner, "error", "PDF reader failed to load. Check your internet connection.");
-      e.target.value = "";
-      return;
-    }
+    if (typeof pdfjsLib === "undefined") { setBanner(subjectStatusBanner, "error", "PDF reader unavailable."); e.target.value = ""; return; }
     setBanner(subjectStatusBanner, "info", `Reading "${escapeHTML(file.name)}"...`);
     try {
-      const arrayBuffer = await file.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
       let text = "";
       for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
+        const content = await (await pdf.getPage(i)).getTextContent();
         text += content.items.map((it) => it.str).join(" ") + "\n\n";
       }
       genContextNotes.value = text.trim();
-      setBanner(subjectStatusBanner, "success", `Loaded ${pdf.numPages} page(s) into question generator.`);
-    } catch (err) {
-      setBanner(subjectStatusBanner, "error", "Could not read that PDF.");
-    }
-    e.target.value = "";
-    return;
+      setBanner(subjectStatusBanner, "success", `Loaded ${pdf.numPages} page(s).`);
+    } catch { setBanner(subjectStatusBanner, "error", "Could not read PDF."); }
+    e.target.value = ""; return;
   }
   const reader = new FileReader();
-  reader.onload = () => {
-    genContextNotes.value = reader.result;
-    setBanner(subjectStatusBanner, "success", `Loaded "${escapeHTML(file.name)}" into question generator.`);
-  };
+  reader.onload = () => { genContextNotes.value = reader.result; setBanner(subjectStatusBanner, "success", `Loaded "${escapeHTML(file.name)}".`); };
   reader.readAsText(file);
   e.target.value = "";
 });
 
 // ===== GEMINI API & GENERATOR =====
 async function callGeminiText(promptText) {
-  const apiKey = localStorage.getItem(API_KEY_STORAGE);
-  const model = getApiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] }),
-  });
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getApiModel())}:generateContent?key=${encodeURIComponent(localStorage.getItem(API_KEY_STORAGE))}`;
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] }) });
   if (!res.ok) throw new Error(`API ${res.status}`);
-  const data = await res.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  return (await res.json()).candidates?.[0]?.content?.parts?.[0]?.text || "";
 }
 
 async function callGeminiJSON(promptText) {
-  const apiKey = localStorage.getItem(API_KEY_STORAGE);
-  if (!apiKey) return null;
-  const model = getApiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const key = localStorage.getItem(API_KEY_STORAGE);
+  if (!key) return null;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getApiModel())}:generateContent?key=${encodeURIComponent(key)}`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: promptText }] }],
-      generationConfig: { responseMimeType: "application/json" },
-    }),
+    body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }], generationConfig: { responseMimeType: "application/json" } }),
   });
   if (!res.ok) throw new Error(`API ${res.status}`);
-  const data = await res.json();
-  return JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || "[]");
+  return JSON.parse((await res.json()).candidates?.[0]?.content?.parts?.[0]?.text || "[]");
 }
 
 generateHscBtn.addEventListener("click", async () => {
-  const qType = genType.value;
-  const markRange = genMarkRange.value;
-  const verb = genVerb.value;
-  const difficulty = genDifficulty.value;
-  const count = parseInt(genCount.value, 10);
-  const wantStimulus = genStimulus.value === "auto";
-  const focus = genFocus.value.trim();
-  const contextNotes = genContextNotes.value.trim();
+  const qType = genType.value, markRange = genMarkRange.value, verb = genVerb.value, difficulty = genDifficulty.value;
+  const count = parseInt(genCount.value, 10), wantStimulus = genStimulus.value === "auto";
+  const focus = genFocus.value.trim(), contextNotes = genContextNotes.value.trim();
 
   const defaultLabel = qType === "mcq" ? `${focus || activeSubject} MCQs` : focus || activeSubject;
-  const rawSetName = genSetName.value.trim() || (activeSetFilter !== "All" ? activeSetFilter : defaultLabel);
-  const setName = ensureSetExists(activeSubject, rawSetName);
-  const subSetName = ensureSubSetExists(
-    activeSubject,
-    setName,
-    genSubSetName.value || (activeSubSetFilter !== "All" ? activeSubSetFilter : "")
-  );
+  const setName = ensureSetExists(activeSubject, genSetName.value.trim() || (activeSetFilter !== "All" ? activeSetFilter : defaultLabel));
+  const subSetName = ensureSubSetExists(activeSubject, setName, genSubSetName.value || (activeSubSetFilter !== "All" ? activeSubSetFilter : ""));
 
   const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
-  setBanner(
-    subjectStatusBanner,
-    "info",
-    hasKey ? `Generating ${qType === "mcq" ? "Multiple Choice" : "Short Answer"} set with Gemini AI...` : "Generating set (Offline Mode)..."
-  );
+  setBanner(subjectStatusBanner, "info", hasKey ? "Generating with Gemini AI..." : "Generating (Offline Mode)...");
 
-  let results = null;
-  let usedAI = false;
-
+  let results = null, usedAI = false;
   if (hasKey) {
     try {
-      const promptText =
-        qType === "mcq"
-          ? `You are a senior NSW HSC exam writer for ${activeSubject}.
-Create exactly ${count} challenging HSC-style Multiple Choice Questions (${difficulty}).
-${focus ? `Topic Focus: ${focus}` : ""}
-${contextNotes ? `\nBase the questions strictly on these notes:\n${contextNotes.slice(0, 16000)}` : `\nBase the questions on the NSW Year 12 HSC ${activeSubject} syllabus.`}
-Return ONLY a JSON array of objects with keys: "question", "options" (array of 4 strings), "correctIndex" (0-3), and "explanation".`
-          : `You are a senior NSW HSC exam writer for ${activeSubject}.
-Create exactly ${count} highly realistic, rigorous HSC exam practice questions.
-Mark range: ${markRange}
-NESA Directive Verb: ${verb}
-Target Difficulty: ${difficulty}
-Stimulus: ${wantStimulus ? "Include a realistic short stimulus in the 'stimulus' field." : "Leave 'stimulus' as an empty string."}
-${focus ? `Topic / Syllabus Focus: ${focus}` : ""}
-${contextNotes ? `\nBase the questions strictly on these notes:\n${contextNotes.slice(0, 15000)}` : `\nBase the questions on the NSW Year 12 HSC ${activeSubject} syllabus.`}
-Return ONLY a JSON array of objects with keys: "verb", "marks", "stimulus", "question", "scaffold", and "criteria".`;
-
+      const promptText = qType === "mcq"
+        ? `Senior NSW HSC exam writer for ${activeSubject}. Create exactly ${count} HSC MCQs (${difficulty}). ${focus ? `Focus: ${focus}` : ""}\n${contextNotes ? `Base strictly on:\n${contextNotes.slice(0, 16000)}` : `Base on NSW HSC ${activeSubject} syllabus.`}\nReturn ONLY JSON array with keys: "question", "options" (4 strings), "correctIndex" (0-3), "explanation".`
+        : `Senior NSW HSC exam writer for ${activeSubject}. Create exactly ${count} rigorous HSC questions.\nMarks: ${markRange}\nVerb: ${verb}\nDifficulty: ${difficulty}\nStimulus: ${wantStimulus ? "Include realistic stimulus." : "Empty string."}\n${focus ? `Focus: ${focus}` : ""}\n${contextNotes ? `Base strictly on:\n${contextNotes.slice(0, 15000)}` : `Base on NSW HSC ${activeSubject} syllabus.`}\nReturn ONLY JSON array with keys: "verb", "marks", "stimulus", "question", "scaffold", "criteria".`;
       results = await callGeminiJSON(promptText);
-      if (Array.isArray(results) && results.length > 0) usedAI = true;
-    } catch (err) {
-      results = null;
-    }
+      if (Array.isArray(results) && results.length) usedAI = true;
+    } catch { results = null; }
   }
 
   if (!results) {
     if (qType === "mcq") {
-      const lines = contextNotes.split(/\n+/).map((l) => l.trim()).filter((l) => l.includes(":") && l.length > 12);
-      const pairs = lines.map((l) => {
-        const idx = l.indexOf(":");
-        return { term: l.slice(0, idx).replace(/^[-*•]\s*/, "").trim(), def: l.slice(idx + 1).trim() };
+      const pairs = contextNotes.split(/\n+/).map((l) => l.trim()).filter((l) => l.includes(":") && l.length > 12).map((l) => {
+        const i = l.indexOf(":"); return { term: l.slice(0, i).replace(/^[-*•]\s*/, "").trim(), def: l.slice(i + 1).trim() };
       });
       results = [];
       for (let i = 0; i < Math.min(count, Math.max(pairs.length, 4)); i++) {
         if (pairs.length >= 4) {
-          const correct = pairs[i % pairs.length];
-          const distractors = shuffleArray(pairs.filter((p) => p.term !== correct.term)).slice(0, 3).map((p) => p.def);
-          const allOpts = shuffleArray([correct.def, ...distractors]);
-          results.push({
-            question: `Which of the following best describes "${correct.term}"?`,
-            options: allOpts,
-            correctIndex: allOpts.indexOf(correct.def),
-            explanation: `${correct.term}: ${correct.def}`,
-          });
+          const c = pairs[i % pairs.length];
+          const opts = shuffleArray([c.def, ...shuffleArray(pairs.filter((p) => p.term !== c.term)).slice(0, 3).map((p) => p.def)]);
+          results.push({ question: `Which best describes "${c.term}"?`, options: opts, correctIndex: opts.indexOf(c.def), explanation: `${c.term}: ${c.def}` });
         } else {
-          results.push({
-            question: `Sample HSC MCQ #${i + 1} for ${focus || activeSubject} (Add a Gemini API key in Settings for tailored AI MCQs).`,
-            options: ["Key syllabus concept A", "Key syllabus concept B", "Key syllabus concept C", "Key syllabus concept D"],
-            correctIndex: 0,
-            explanation: "Connect a free Gemini API key in AI Settings to generate real HSC multiple choice questions from any notes.",
-          });
+          results.push({ question: `Sample MCQ #${i + 1} (${focus || activeSubject}) — add Gemini key in Settings for tailored MCQs.`, options: ["Concept A", "Concept B", "Concept C", "Concept D"], correctIndex: 0, explanation: "Connect a Gemini key in Settings." });
         }
       }
     } else {
-      const defaultMark = markRange.match(/\d+/)?.[0] || "6";
-      const verbsPool = verb === "Mixed NESA verbs" ? ["Explain", "Analyse", "Assess", "Evaluate", "Discuss", "To what extent"] : [verb];
-      const topicLabel = focus || activeSubject;
-      results = [];
-      for (let i = 0; i < count; i++) {
-        const v = verbsPool[i % verbsPool.length];
-        results.push({
-          verb: v,
-          marks: `${defaultMark} marks`,
-          stimulus: wantStimulus ? `Consider contemporary developments and syllabus case studies relating to ${topicLabel} in ${activeSubject}.` : "",
-          question: `${v} the effectiveness and broader implications of key responses or concepts within ${topicLabel}.`,
-          scaffold: `1. Opening Judgement / Thesis: Directly answer "${v}" with a clear, nuanced position.\n2. Body Point 1: Define core syllabus concept + link cause-and-effect + integrate specific evidence/data.\n3. Body Point 2: Evaluate limitations, counter-perspectives, or long-term impacts.\n4. Concluding Link: Reaffirm overall judgement.`,
-          criteria: `Band 6 (Full Marks): Sustained, sophisticated response that directly addresses "${v}", integrates precise ${activeSubject} terminology, and supports arguments with specific evidence.\nBand 4-5: Sound explanation with relevant examples, but limited evaluative depth.`,
-        });
-      }
+      const m = markRange.match(/\d+/)?.[0] || "6";
+      const pool = verb === "Mixed NESA verbs" ? ["Explain", "Analyse", "Assess", "Evaluate", "Discuss", "To what extent"] : [verb];
+      results = Array.from({ length: count }, (_, i) => {
+        const v = pool[i % pool.length];
+        return {
+          verb: v, marks: `${m} marks`,
+          stimulus: wantStimulus ? `Consider contemporary case studies relating to ${focus || activeSubject}.` : "",
+          question: `${v} the effectiveness and implications of key responses within ${focus || activeSubject}.`,
+          scaffold: `1. Direct judgement addressing "${v}".\n2. Cause-and-effect + specific evidence.\n3. Limitations / counter-perspective.\n4. Concluding evaluation.`,
+          criteria: `Band 6: Sustained judgement addressing "${v}" with precise terminology and evidence.`,
+        };
+      });
     }
   }
 
   results.forEach((item, idx) => {
     if (qType === "mcq") {
-      hscQuestions.push({
-        id: `${Date.now()}_${idx}`,
-        subject: activeSubject,
-        set: setName,
-        subSet: subSetName,
-        type: "mcq",
-        question: item.question,
-        options: Array.isArray(item.options) ? item.options.slice(0, 4) : ["Option A", "Option B", "Option C", "Option D"],
-        correctIndex: typeof item.correctIndex === "number" ? item.correctIndex : 0,
-        explanation: item.explanation || "",
-      });
+      hscQuestions.push({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "mcq", question: item.question, options: Array.isArray(item.options) ? item.options.slice(0, 4) : ["A", "B", "C", "D"], correctIndex: typeof item.correctIndex === "number" ? item.correctIndex : 0, explanation: item.explanation || "" });
     } else {
-      hscQuestions.unshift({
-        id: `${Date.now()}_${idx}`,
-        subject: activeSubject,
-        set: setName,
-        subSet: subSetName,
-        type: "short",
-        verb: item.verb || "HSC",
-        marks: item.marks || "6 marks",
-        stimulus: item.stimulus || "",
-        question: item.question,
-        scaffold: item.scaffold || "",
-        criteria: item.criteria || "",
-      });
+      hscQuestions.unshift({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "short", verb: item.verb || "HSC", marks: item.marks || "6 marks", stimulus: item.stimulus || "", question: item.question, scaffold: item.scaffold || "", criteria: item.criteria || "" });
     }
   });
 
   saveAll();
-  openHscSetName = setName;
-  drillMissedOnly = false;
-  missedMcqIds.clear();
-  activeSubSetFilter = subSetName || "All";
+  hscGeneratorBox.classList.add("hidden");
+  openHscSetName = setName; isBlindDrillMode = false; drillMissedOnly = false; missedMcqIds.clear(); activeSubSetFilter = subSetName || "All";
   renderSubjectWorkspace();
-  setBanner(
-    subjectStatusBanner,
-    "success",
-    `Created ${results.length} ${qType === "mcq" ? "MCQs" : "Short Answer questions"} in "${escapeHTML(setName)}" (${usedAI ? "Gemini AI" : "Offline Mode"}).`
-  );
+  setBanner(subjectStatusBanner, "success", `Created ${results.length} question(s) in "${escapeHTML(setName)}" (${usedAI ? "Gemini AI" : "Offline"}).`);
 });
 
 // ===== ESSAY EDITOR =====
 function updateEditorWordCount() {
   const words = essayInput.value.replace(/\{\{|\}\}/g, "").trim().split(/\s+/).filter(Boolean).length;
-  const estMins = Math.max(1, Math.round(words / 24));
-  editorWordCount.textContent = `${words} words • ~${words ? estMins : 0} min handwrite`;
+  editorWordCount.textContent = `${words} words · ~${words ? Math.max(1, Math.round(words / 24)) : 0}m write`;
 }
 essayInput.addEventListener("input", updateEditorWordCount);
 
 function openEditor(deckId = null) {
-  editingDeckId = deckId;
-  saveStatus.textContent = "";
+  editingDeckId = deckId; saveStatus.textContent = "";
   essaySubjectSelect.innerHTML = "";
-  subjects.forEach((subj) => {
-    const opt = document.createElement("option");
-    opt.value = subj;
-    opt.textContent = subj;
-    essaySubjectSelect.appendChild(opt);
-  });
+  subjects.forEach((subj) => { const o = document.createElement("option"); o.value = subj; o.textContent = subj; essaySubjectSelect.appendChild(o); });
 
   if (deckId) {
     const deck = decks.find((d) => d.id === deckId);
@@ -1536,106 +1352,57 @@ function openEditor(deckId = null) {
     essayTitleInput.value = deck.title;
     essayInput.value = deck.cards.map((c) => c.text).join("\n\n");
     essaySubjectSelect.value = deck.subject;
-    const setN = deck.set || "Uncategorised";
-    populateSetSelect(essaySetSelect, deck.subject, setN);
-    populateSubSetSelect(essaySubSetSelect, deck.subject, setN, deck.subSet || "");
+    populateSetSelect(essaySetSelect, deck.subject, deck.set || "Uncategorised");
+    populateSubSetSelect(essaySubSetSelect, deck.subject, deck.set || "Uncategorised", deck.subSet || "");
   } else {
     editorHeading.textContent = "New Essay";
-    essayTitleInput.value = "";
-    essayInput.value = "";
-    essaySubjectSelect.value = activeSubject;
-    const defaultSet = activeSetFilter !== "All" ? activeSetFilter : getSetsForSubject(activeSubject)[0] || "Uncategorised";
-    populateSetSelect(essaySetSelect, activeSubject, defaultSet);
-    populateSubSetSelect(essaySubSetSelect, activeSubject, defaultSet, activeSubSetFilter !== "All" ? activeSubSetFilter : "");
+    essayTitleInput.value = ""; essayInput.value = ""; essaySubjectSelect.value = activeSubject;
+    const defSet = activeSetFilter !== "All" ? activeSetFilter : getSetsForSubject(activeSubject)[0] || "Uncategorised";
+    populateSetSelect(essaySetSelect, activeSubject, defSet);
+    populateSubSetSelect(essaySubSetSelect, activeSubject, defSet, activeSubSetFilter !== "All" ? activeSubSetFilter : "");
   }
   updateEditorWordCount();
   showView("editor");
 }
 
-essaySubjectSelect.addEventListener("change", () => {
-  populateSetSelect(essaySetSelect, essaySubjectSelect.value, "Uncategorised");
-  populateSubSetSelect(essaySubSetSelect, essaySubjectSelect.value, essaySetSelect.value, "");
-});
-essaySetSelect.addEventListener("change", () => {
-  populateSubSetSelect(essaySubSetSelect, essaySubjectSelect.value, essaySetSelect.value, "");
-});
+essaySubjectSelect.addEventListener("change", () => { populateSetSelect(essaySetSelect, essaySubjectSelect.value, "Uncategorised"); populateSubSetSelect(essaySubSetSelect, essaySubjectSelect.value, essaySetSelect.value, ""); });
+essaySetSelect.addEventListener("change", () => populateSubSetSelect(essaySubSetSelect, essaySubjectSelect.value, essaySetSelect.value, ""));
 addSetEditorBtn.addEventListener("click", () => {
-  const subj = essaySubjectSelect.value;
-  const name = prompt(`Enter a new Set / Topic name for ${subj}:`);
+  const name = prompt(`New Set for ${essaySubjectSelect.value}:`);
   if (!name || !name.trim()) return;
-  const clean = ensureSetExists(subj, name);
-  saveAll();
-  populateSetSelect(essaySetSelect, subj, clean);
-  populateSubSetSelect(essaySubSetSelect, subj, clean, "");
+  const clean = ensureSetExists(essaySubjectSelect.value, name); saveAll();
+  populateSetSelect(essaySetSelect, essaySubjectSelect.value, clean); populateSubSetSelect(essaySubSetSelect, essaySubjectSelect.value, clean, "");
 });
 addSubSetEditorBtn.addEventListener("click", () => {
-  const subj = essaySubjectSelect.value;
-  const setN = essaySetSelect.value;
-  const name = prompt(`Enter a new Sub-set name inside "${setN}":`);
+  const name = prompt(`New Sub-set inside "${essaySetSelect.value}":`);
   if (!name || !name.trim()) return;
-  const clean = ensureSubSetExists(subj, setN, name);
-  saveAll();
-  populateSubSetSelect(essaySubSetSelect, subj, setN, clean);
+  const clean = ensureSubSetExists(essaySubjectSelect.value, essaySetSelect.value, name); saveAll();
+  populateSubSetSelect(essaySubSetSelect, essaySubjectSelect.value, essaySetSelect.value, clean);
 });
 newEssayInSubjectBtn.addEventListener("click", () => openEditor(null));
 
 function wrapSelectionAsCloze() {
-  const start = essayInput.selectionStart;
-  const end = essayInput.selectionEnd;
-  if (start === end) {
-    saveStatus.textContent = "Highlight a word or phrase first.";
-    saveStatus.style.color = "var(--danger)";
-    return;
-  }
-  const selected = essayInput.value.substring(start, end);
-  essayInput.value = essayInput.value.substring(0, start) + `{{${selected}}}` + essayInput.value.substring(end);
-  essayInput.focus();
-  essayInput.setSelectionRange(start, end + 4);
-  saveStatus.textContent = "";
+  const s = essayInput.selectionStart, e = essayInput.selectionEnd;
+  if (s === e) { saveStatus.textContent = "Highlight a phrase first."; saveStatus.style.color = "var(--scarlet)"; return; }
+  essayInput.value = essayInput.value.substring(0, s) + `{{${essayInput.value.substring(s, e)}}}` + essayInput.value.substring(e);
+  essayInput.focus(); essayInput.setSelectionRange(s, e + 4); saveStatus.textContent = "";
 }
-
 markClozeBtn.addEventListener("click", wrapSelectionAsCloze);
-essayInput.addEventListener("keydown", (e) => {
-  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") {
-    e.preventDefault();
-    wrapSelectionAsCloze();
-  }
-});
-
-clearClozeTagsBtn.addEventListener("click", () => {
-  essayInput.value = essayInput.value.replace(/\{\{|\}\}/g, "");
-  saveStatus.textContent = "Cleared all {{cloze}} tags.";
-  saveStatus.style.color = "var(--muted)";
-});
+essayInput.addEventListener("keydown", (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); wrapSelectionAsCloze(); } });
+clearClozeTagsBtn.addEventListener("click", () => { essayInput.value = essayInput.value.replace(/\{\{|\}\}/g, ""); saveStatus.textContent = "Cleared tags."; saveStatus.style.color = "var(--muted)"; });
 
 autoClozeBtn.addEventListener("click", async () => {
   const raw = essayInput.value.replace(/\{\{|\}\}/g, "").trim();
-  if (!raw) {
-    saveStatus.textContent = "Paste your essay first.";
-    saveStatus.style.color = "var(--danger)";
-    return;
-  }
+  if (!raw) { saveStatus.textContent = "Paste your essay first."; saveStatus.style.color = "var(--scarlet)"; return; }
   if (localStorage.getItem(API_KEY_STORAGE)) {
-    saveStatus.textContent = "Selecting high-yield quotes, stats & syllabus terms...";
-    saveStatus.style.color = "var(--stone-light)";
+    saveStatus.textContent = "Auto-tagging key quotes, stats & terms..."; saveStatus.style.color = "var(--stone-light)";
     try {
-      const prompt = `Take this exact HSC ${essaySubjectSelect.value} essay and wrap ONLY the highest-value memorisation targets (quotes, statistics, dates, legislation, case names, and key syllabus phrases — roughly 3-5 blanks per paragraph) in double curly braces like {{this}}. Do NOT alter a single word or paragraph break. Return ONLY the marked-up text.\n\n${raw}`;
-      const res = await callGeminiText(prompt);
-      if (res && res.includes("{{")) {
-        essayInput.value = res.trim();
-        saveStatus.textContent = "Smart Auto-Cloze applied with Gemini AI!";
-        saveStatus.style.color = "var(--success)";
-        return;
-      }
-    } catch (err) {
-      // Fall through to offline heuristic
-    }
+      const res = await callGeminiText(`Wrap ONLY the 3-5 highest-value memorisation targets per paragraph (quotes, stats, dates, legislation, key terms) in {{double braces}}. Do not change any words or paragraph breaks. Return ONLY the text.\n\n${raw}`);
+      if (res && res.includes("{{")) { essayInput.value = res.trim(); saveStatus.textContent = "Auto-Cloze applied."; saveStatus.style.color = "var(--success)"; return; }
+    } catch {}
   }
-  let marked = raw.replace(/"([^"]{4,60})"/g, '"{{$1}}"');
-  marked = marked.replace(/\b(\d+(?:\.\d+)?%|\$\d[\d,.]*[mbk]?|(?:19|20)\d{2})\b/gi, "{{$1}}");
-  essayInput.value = marked;
-  saveStatus.textContent = "Auto-Cloze applied (quotes, stats & dates).";
-  saveStatus.style.color = "var(--success)";
+  essayInput.value = raw.replace(/"([^"]{4,60})"/g, '"{{$1}}"').replace(/\b(\d+(?:\.\d+)?%|\$\d[\d,.]*[mbk]?|(?:19|20)\d{2})\b/gi, "{{$1}}");
+  saveStatus.textContent = "Auto-Cloze applied (quotes, stats & dates)."; saveStatus.style.color = "var(--success)";
 });
 
 saveEssayBtn.addEventListener("click", () => {
@@ -1643,48 +1410,20 @@ saveEssayBtn.addEventListener("click", () => {
   const subject = essaySubjectSelect.value || activeSubject;
   const setName = ensureSetExists(subject, essaySetSelect.value);
   const subSetName = ensureSubSetExists(subject, setName, essaySubSetSelect.value);
-  const rawParagraphs = essayInput.value.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-
-  if (rawParagraphs.length === 0) {
-    saveStatus.textContent = "Please paste at least one paragraph.";
-    saveStatus.style.color = "var(--danger)";
-    return;
-  }
+  const paras = essayInput.value.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (!paras.length) { saveStatus.textContent = "Paste at least one paragraph."; saveStatus.style.color = "var(--scarlet)"; return; }
 
   if (editingDeckId) {
     const deck = decks.find((d) => d.id === editingDeckId);
-    deck.title = title;
-    deck.subject = subject;
-    deck.set = setName;
-    deck.subSet = subSetName;
-    deck.cards = rawParagraphs.map((text, idx) => {
-      const existing = deck.cards.find((c) => c.text === text);
-      return existing || { id: `${Date.now()}_${idx}`, text, interval: 0, ease: 2.5, reps: 0, due: Date.now() };
-    });
+    Object.assign(deck, { title, subject, set: setName, subSet: subSetName });
+    deck.cards = paras.map((text, idx) => deck.cards.find((c) => c.text === text) || { id: `${Date.now()}_${idx}`, text, interval: 0, ease: 2.5, reps: 0, due: Date.now() });
   } else {
-    decks.push({
-      id: Date.now().toString(),
-      title,
-      subject,
-      set: setName,
-      subSet: subSetName,
-      cards: rawParagraphs.map((text, idx) => ({
-        id: `${Date.now()}_${idx}`,
-        text,
-        interval: 0,
-        ease: 2.5,
-        reps: 0,
-        due: Date.now(),
-      })),
-    });
+    decks.push({ id: Date.now().toString(), title, subject, set: setName, subSet: subSetName, cards: paras.map((text, idx) => ({ id: `${Date.now()}_${idx}`, text, interval: 0, ease: 2.5, reps: 0, due: Date.now() })) });
   }
-  activeSubject = subject;
-  activeSubTab = "essays";
-  saveAll();
-  showView("subject");
+  activeSubject = subject; activeSubTab = "essays"; saveAll(); showView("subject");
 });
 
-// ===== ESSAY STUDY SESSION (5 MODES) =====
+// ===== STUDY SESSION =====
 function startStudy(deckId, dueOnly) {
   const deck = decks.find((d) => d.id === deckId);
   if (!deck) return;
@@ -1693,29 +1432,20 @@ function startStudy(deckId, dueOnly) {
   studyDeckSet.textContent = deck.subSet ? `${deck.set} / ${deck.subSet}` : deck.set || "Uncategorised";
   studyDeckTitle.textContent = deck.title;
   const now = Date.now();
-  const matchingCards = dueOnly ? deck.cards.filter((c) => c.due <= now) : [...deck.cards];
-  studyQueue = matchingCards.map((c) => c.id);
+  studyQueue = (dueOnly ? deck.cards.filter((c) => c.due <= now) : [...deck.cards]).map((c) => c.id);
   showView("study");
   loadNextCard();
 }
 
 function loadNextCard() {
   const deck = decks.find((d) => d.id === activeDeckId);
-  if (!deck || studyQueue.length === 0) {
-    flashcardBox.classList.add("hidden");
-    sessionCompleteBox.classList.remove("hidden");
-    studyProgress.textContent = "All done!";
-    return;
+  if (!deck || !studyQueue.length) {
+    flashcardBox.classList.add("hidden"); sessionCompleteBox.classList.remove("hidden"); studyProgress.textContent = "Complete"; return;
   }
-  flashcardBox.classList.remove("hidden");
-  sessionCompleteBox.classList.add("hidden");
-
-  const cardId = studyQueue[0];
-  currentCard = deck.cards.find((c) => c.id === cardId);
-  const paraNum = deck.cards.findIndex((c) => c.id === cardId) + 1;
-
-  cardParaLabel.textContent = `Paragraph ${paraNum} of ${deck.cards.length}`;
-  studyProgress.textContent = `${studyQueue.length} card${studyQueue.length === 1 ? "" : "s"} left in session`;
+  flashcardBox.classList.remove("hidden"); sessionCompleteBox.classList.add("hidden");
+  currentCard = deck.cards.find((c) => c.id === studyQueue[0]);
+  cardParaLabel.textContent = `Paragraph ${deck.cards.findIndex((c) => c.id === currentCard.id) + 1} / ${deck.cards.length}`;
+  studyProgress.textContent = `${studyQueue.length} remaining`;
 
   switchCardMode("cloze");
   initCardCloze(currentCard.text);
@@ -1727,116 +1457,66 @@ function loadNextCard() {
 }
 
 function switchCardMode(mode) {
-  document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
-  document.getElementById("cardClozePanel").classList.toggle("active", mode === "cloze");
-  document.getElementById("cardRebuildPanel").classList.toggle("active", mode === "rebuild");
-  document.getElementById("cardInitialsPanel").classList.toggle("active", mode === "initials");
-  document.getElementById("cardVanishPanel").classList.toggle("active", mode === "vanish");
-  document.getElementById("cardAdaptPanel").classList.toggle("active", mode === "adapt");
+  document.querySelectorAll(".card-bar .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  ["cloze", "rebuild", "initials", "vanish", "adapt"].forEach((m) => {
+    document.getElementById(`card${m[0].toUpperCase() + m.slice(1)}Panel`).classList.toggle("active", m === mode);
+  });
 }
-
-document.querySelectorAll(".mode-btn").forEach((btn) => {
-  btn.addEventListener("click", () => switchCardMode(btn.dataset.mode));
-});
+document.querySelectorAll(".card-bar .seg-btn").forEach((btn) => btn.addEventListener("click", () => switchCardMode(btn.dataset.mode)));
 
 // MODE 1: CLOZE
 function initCardCloze(text) {
   currentClozeItems = [];
   const regex = /\{\{([\s\S]+?)\}\}/g;
-  let match;
-  while ((match = regex.exec(text)) !== null) {
-    currentClozeItems.push({ answer: match[1], status: "pending", userValue: "" });
-  }
-  activeClozeIdx = 0;
-  setBanner(clozeFeedbackBanner, "", "");
-  updateClozeToolbarUI();
-  renderClozeDisplay();
+  let m;
+  while ((m = regex.exec(text)) !== null) currentClozeItems.push({ answer: m[1], status: "pending", userValue: "" });
+  activeClozeIdx = 0; setBanner(clozeFeedbackBanner, "", ""); updateClozeToolbarUI(); renderClozeDisplay();
 }
 
 function updateClozeToolbarUI() {
   clozeAllModeBtn.classList.toggle("active", clozeSubMode === "all");
   clozeOneModeBtn.classList.toggle("active", clozeSubMode === "one");
-  if (clozeSubMode === "one" && currentClozeItems.length > 0) {
-    oneByOneNav.classList.remove("hidden");
-    blankCounter.textContent = `Blank ${activeClozeIdx + 1} / ${currentClozeItems.length}`;
-    checkClozeBtn.textContent = "Check Blank";
-    revealClozeBtn.textContent = "Reveal Blank";
-  } else {
-    oneByOneNav.classList.add("hidden");
-    checkClozeBtn.textContent = "Check All";
-    revealClozeBtn.textContent = "Reveal All";
-  }
+  const isOne = clozeSubMode === "one" && currentClozeItems.length > 0;
+  oneByOneNav.classList.toggle("hidden", !isOne);
+  if (isOne) blankCounter.textContent = `${activeClozeIdx + 1} / ${currentClozeItems.length}`;
 }
 
 function renderClozeDisplay() {
   if (!currentCard) return;
-  const text = currentCard.text;
-  if (currentClozeItems.length === 0) {
-    clozeDisplay.innerHTML = `<p>${escapeHTML(text)}</p><p class="muted-text" style="margin-top:12px; font-family:Inter,sans-serif;">No <code>{{cloze}}</code> blanks in this paragraph. Try <strong>Blocks</strong>, <strong>First-Letter</strong>, <strong>Vanishing</strong>, or <strong>Adapt Drill</strong>!</p>`;
+  if (!currentClozeItems.length) {
+    clozeDisplay.innerHTML = `<p>${escapeHTML(currentCard.text)}</p><p class="muted" style="margin-top:12px; font-family:Inter,sans-serif;">No {{cloze}} blanks — try Blocks, First-Letter, Vanishing, or Adapt.</p>`;
     return;
   }
   let idx = 0;
-  const html = escapeHTML(text).replace(/\{\{([\s\S]+?)\}\}/g, () => {
-    const i = idx++;
-    const item = currentClozeItems[i];
-    const safeAns = escapeHTML(item.answer);
-    const safeVal = escapeHTML(item.userValue);
-    const widthCh = Math.max(item.answer.length + 2, 9);
-
-    if (clozeSubMode === "all") {
-      if (item.status === "revealed") return `<span class="cloze-revealed">${safeAns}</span>`;
-      if (item.status === "correct") return `<span class="cloze-revealed correct-pill">&#10003; ${safeAns}</span>`;
-      if (item.status === "incorrect") {
-        return `<input type="text" class="cloze-input incorrect" data-idx="${i}" value="${safeVal}" style="width:${widthCh}ch" autocomplete="off" /><span class="cloze-correction">&rarr; ${safeAns}</span>`;
-      }
-      return `<input type="text" class="cloze-input" data-idx="${i}" value="${safeVal}" style="width:${widthCh}ch" autocomplete="off" />`;
-    } else {
-      if (i === activeClozeIdx) {
-        if (item.status === "revealed") return `<span class="cloze-revealed">${safeAns}</span>`;
-        if (item.status === "correct") return `<span class="cloze-revealed correct-pill">&#10003; ${safeAns}</span>`;
-        const cls = item.status === "incorrect" ? "cloze-input incorrect" : "cloze-input";
-        const corr = item.status === "incorrect" ? `<span class="cloze-correction">&rarr; ${safeAns}</span>` : "";
-        return `<input type="text" class="${cls}" data-idx="${i}" value="${safeVal}" style="width:${widthCh}ch" autocomplete="off" />${corr}`;
-      } else {
-        if (item.status === "correct") return `<span class="cloze-revealed correct-pill" style="cursor:pointer" data-jump="${i}">${safeAns}</span>`;
-        if (item.status === "revealed") return `<span class="cloze-revealed" style="cursor:pointer" data-jump="${i}">${safeAns}</span>`;
-        return `<span class="cloze-masked" data-jump="${i}" title="Jump to Blank ${i + 1}">[#${i + 1}]</span>`;
-      }
+  const html = escapeHTML(currentCard.text).replace(/\{\{([\s\S]+?)\}\}/g, () => {
+    const i = idx++, item = currentClozeItems[i], ans = escapeHTML(item.answer), val = escapeHTML(item.userValue), w = Math.max(item.answer.length + 2, 9);
+    if (clozeSubMode === "all" || i === activeClozeIdx) {
+      if (item.status === "revealed") return `<span class="cloze-revealed">${ans}</span>`;
+      if (item.status === "correct") return `<span class="cloze-revealed correct-pill">&#10003; ${ans}</span>`;
+      const corr = item.status === "incorrect" ? `<span class="cloze-correction">&rarr; ${ans}</span>` : "";
+      return `<input type="text" class="cloze-input ${item.status === "incorrect" ? "incorrect" : ""}" data-idx="${i}" value="${val}" style="width:${w}ch" autocomplete="off" />${corr}`;
     }
+    if (item.status === "correct") return `<span class="cloze-revealed correct-pill" style="cursor:pointer" data-jump="${i}">${ans}</span>`;
+    if (item.status === "revealed") return `<span class="cloze-revealed" style="cursor:pointer" data-jump="${i}">${ans}</span>`;
+    return `<span class="cloze-masked" data-jump="${i}">[#${i + 1}]</span>`;
   });
-
   clozeDisplay.innerHTML = `<p>${html}</p>`;
   const inputs = clozeDisplay.querySelectorAll(".cloze-input");
-  inputs.forEach((input) => {
-    const i = parseInt(input.dataset.idx, 10);
-    input.addEventListener("input", () => { currentClozeItems[i].userValue = input.value; });
-    input.addEventListener("keydown", (e) => {
+  inputs.forEach((inp) => {
+    const i = parseInt(inp.dataset.idx, 10);
+    inp.addEventListener("input", () => { currentClozeItems[i].userValue = inp.value; });
+    inp.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
         if (clozeSubMode === "one") checkCloze();
-        else {
-          const allInputs = Array.from(inputs);
-          const pos = allInputs.indexOf(input);
-          if (pos < allInputs.length - 1) allInputs[pos + 1].focus();
-          else checkCloze();
-        }
+        else { const arr = Array.from(inputs), pos = arr.indexOf(inp); pos < arr.length - 1 ? arr[pos + 1].focus() : checkCloze(); }
       }
     });
   });
-
-  clozeDisplay.querySelectorAll("[data-jump]").forEach((el) => {
-    el.addEventListener("click", () => {
-      activeClozeIdx = parseInt(el.dataset.jump, 10);
-      setBanner(clozeFeedbackBanner, "", "");
-      updateClozeToolbarUI();
-      renderClozeDisplay();
-    });
-  });
-
-  if (clozeSubMode === "one") {
-    const activeInput = clozeDisplay.querySelector(`.cloze-input[data-idx="${activeClozeIdx}"]`);
-    if (activeInput) activeInput.focus();
-  }
+  clozeDisplay.querySelectorAll("[data-jump]").forEach((el) => el.addEventListener("click", () => {
+    activeClozeIdx = parseInt(el.dataset.jump, 10); setBanner(clozeFeedbackBanner, "", ""); updateClozeToolbarUI(); renderClozeDisplay();
+  }));
+  if (clozeSubMode === "one") clozeDisplay.querySelector(`.cloze-input[data-idx="${activeClozeIdx}"]`)?.focus();
 }
 
 function checkCloze() {
@@ -1846,89 +1526,53 @@ function checkCloze() {
     const item = currentClozeItems[activeClozeIdx];
     const ok = normalizeText(item.userValue, lenient) === normalizeText(item.answer, lenient);
     item.status = ok ? "correct" : "incorrect";
-    setBanner(
-      clozeFeedbackBanner,
-      ok ? "success" : "error",
-      ok ? `&#10003; Matched: <strong>${escapeHTML(item.answer)}</strong>` : `&#10007; Correct answer: <span class="cloze-revealed">${escapeHTML(item.answer)}</span>`
-    );
+    setBanner(clozeFeedbackBanner, ok ? "success" : "error", ok ? `&#10003; ${escapeHTML(item.answer)}` : `&#10007; ${escapeHTML(item.answer)}`);
   } else {
-    let correctCount = 0;
+    let okCount = 0;
     currentClozeItems.forEach((item) => {
       if (item.status === "revealed") return;
       const ok = normalizeText(item.userValue, lenient) === normalizeText(item.answer, lenient);
       item.status = ok ? "correct" : "incorrect";
-      if (ok) correctCount++;
+      if (ok) okCount++;
     });
-    const total = currentClozeItems.length;
-    setBanner(
-      clozeFeedbackBanner,
-      correctCount === total ? "success" : "error",
-      correctCount === total ? `&#10003; Perfect — ${correctCount} / ${total} blanks correct.` : `&#10007; ${correctCount} / ${total} correct.`
-    );
+    setBanner(clozeFeedbackBanner, okCount === currentClozeItems.length ? "success" : "error", `${okCount} / ${currentClozeItems.length} correct.`);
   }
-  renderClozeDisplay();
-}
-
-function revealCloze() {
-  if (!currentClozeItems.length) return;
-  if (clozeSubMode === "one") {
-    const item = currentClozeItems[activeClozeIdx];
-    item.status = "revealed";
-    setBanner(clozeFeedbackBanner, "info", `Blank ${activeClozeIdx + 1}: <span class="cloze-revealed">${escapeHTML(item.answer)}</span>`);
-  } else {
-    currentClozeItems.forEach((item) => (item.status = "revealed"));
-    setBanner(clozeFeedbackBanner, "info", `All ${currentClozeItems.length} answers revealed.`);
-  }
-  renderClozeDisplay();
-}
-
-function resetCloze() {
-  currentClozeItems.forEach((item) => { item.status = "pending"; item.userValue = ""; });
-  activeClozeIdx = 0;
-  setBanner(clozeFeedbackBanner, "", "");
-  updateClozeToolbarUI();
   renderClozeDisplay();
 }
 
 clozeAllModeBtn.addEventListener("click", () => { clozeSubMode = "all"; setBanner(clozeFeedbackBanner, "", ""); updateClozeToolbarUI(); renderClozeDisplay(); });
 clozeOneModeBtn.addEventListener("click", () => { clozeSubMode = "one"; setBanner(clozeFeedbackBanner, "", ""); updateClozeToolbarUI(); renderClozeDisplay(); });
-prevBlankBtn.addEventListener("click", () => { if (activeClozeIdx > 0) { activeClozeIdx--; setBanner(clozeFeedbackBanner, "", ""); updateClozeToolbarUI(); renderClozeDisplay(); } });
-nextBlankBtn.addEventListener("click", () => { if (activeClozeIdx < currentClozeItems.length - 1) { activeClozeIdx++; setBanner(clozeFeedbackBanner, "", ""); updateClozeToolbarUI(); renderClozeDisplay(); } });
+prevBlankBtn.addEventListener("click", () => { if (activeClozeIdx > 0) { activeClozeIdx--; updateClozeToolbarUI(); renderClozeDisplay(); } });
+nextBlankBtn.addEventListener("click", () => { if (activeClozeIdx < currentClozeItems.length - 1) { activeClozeIdx++; updateClozeToolbarUI(); renderClozeDisplay(); } });
 checkClozeBtn.addEventListener("click", checkCloze);
-revealClozeBtn.addEventListener("click", revealCloze);
-resetClozeBtn.addEventListener("click", resetCloze);
+revealClozeBtn.addEventListener("click", () => {
+  if (!currentClozeItems.length) return;
+  if (clozeSubMode === "one") currentClozeItems[activeClozeIdx].status = "revealed";
+  else currentClozeItems.forEach((i) => (i.status = "revealed"));
+  renderClozeDisplay();
+});
+resetClozeBtn.addEventListener("click", () => { currentClozeItems.forEach((i) => { i.status = "pending"; i.userValue = ""; }); activeClozeIdx = 0; setBanner(clozeFeedbackBanner, "", ""); updateClozeToolbarUI(); renderClozeDisplay(); });
 
-// MODE 2: BLOCK REBUILDER
+// MODE 2: BLOCKS
 function renderCardRebuild(text) {
-  const cleanText = text.replace(/\{\{|\}\}/g, "").trim();
-  const chunkSize = parseInt(chunkSizeSelect.value, 10);
-  const words = cleanText.split(/\s+/);
+  const words = text.replace(/\{\{|\}\}/g, "").trim().split(/\s+/);
+  const size = parseInt(chunkSizeSelect.value, 10);
   originalBlocks = [];
-  for (let i = 0; i < words.length; i += chunkSize) {
-    originalBlocks.push({ id: i, text: words.slice(i, i + chunkSize).join(" ") });
-  }
-  bankBlocks = shuffleArray(originalBlocks);
-  selectedBlocks = [];
-  setBanner(rebuildFeedback, "", "");
-  drawRebuildZones(false);
+  for (let i = 0; i < words.length; i += size) originalBlocks.push({ id: i, text: words.slice(i, i + size).join(" ") });
+  bankBlocks = shuffleArray(originalBlocks); selectedBlocks = []; setBanner(rebuildFeedback, "", ""); drawRebuildZones(false);
 }
 
-function drawRebuildZones(showValidation) {
-  answerZone.innerHTML = "";
-  bankZone.innerHTML = "";
-  selectedBlocks.forEach((block, idx) => {
-    const el = document.createElement("div");
-    el.className = "phrase-block";
-    el.textContent = block.text;
-    if (showValidation) el.classList.add(originalBlocks[idx] && block.text === originalBlocks[idx].text ? "correct" : "incorrect");
-    el.addEventListener("click", () => { selectedBlocks.splice(idx, 1); bankBlocks.push(block); setBanner(rebuildFeedback, "", ""); drawRebuildZones(false); });
+function drawRebuildZones(validate) {
+  answerZone.innerHTML = ""; bankZone.innerHTML = "";
+  selectedBlocks.forEach((b, idx) => {
+    const el = document.createElement("div"); el.className = "phrase-block"; el.textContent = b.text;
+    if (validate) el.classList.add(originalBlocks[idx] && b.text === originalBlocks[idx].text ? "correct" : "incorrect");
+    el.addEventListener("click", () => { selectedBlocks.splice(idx, 1); bankBlocks.push(b); setBanner(rebuildFeedback, "", ""); drawRebuildZones(false); });
     answerZone.appendChild(el);
   });
-  bankBlocks.forEach((block, idx) => {
-    const el = document.createElement("div");
-    el.className = "phrase-block";
-    el.textContent = block.text;
-    el.addEventListener("click", () => { bankBlocks.splice(idx, 1); selectedBlocks.push(block); setBanner(rebuildFeedback, "", ""); drawRebuildZones(false); });
+  bankBlocks.forEach((b, idx) => {
+    const el = document.createElement("div"); el.className = "phrase-block"; el.textContent = b.text;
+    el.addEventListener("click", () => { bankBlocks.splice(idx, 1); selectedBlocks.push(b); setBanner(rebuildFeedback, "", ""); drawRebuildZones(false); });
     bankZone.appendChild(el);
   });
 }
@@ -1936,160 +1580,100 @@ function drawRebuildZones(showValidation) {
 checkRebuildBtn.addEventListener("click", () => {
   if (!originalBlocks.length) return;
   drawRebuildZones(true);
-  const allCorrect = selectedBlocks.length === originalBlocks.length && selectedBlocks.every((b, idx) => b.text === originalBlocks[idx].text);
-  setBanner(rebuildFeedback, allCorrect ? "success" : "error", allCorrect ? "&#10003; Paragraph rebuilt in exact order." : "&#10007; Red blocks are out of order (or blocks are missing).");
+  const ok = selectedBlocks.length === originalBlocks.length && selectedBlocks.every((b, i) => b.text === originalBlocks[i].text);
+  setBanner(rebuildFeedback, ok ? "success" : "error", ok ? "&#10003; Exact order." : "&#10007; Red blocks are out of order.");
 });
-
 hintBlockBtn.addEventListener("click", () => {
   if (!originalBlocks.length) return;
-  let firstWrongIdx = selectedBlocks.findIndex((b, idx) => b.text !== originalBlocks[idx].text);
-  if (firstWrongIdx === -1) {
-    if (selectedBlocks.length === originalBlocks.length) return;
-    firstWrongIdx = selectedBlocks.length;
-  } else {
-    bankBlocks.push(...selectedBlocks.splice(firstWrongIdx));
-  }
-  const needed = originalBlocks[firstWrongIdx].text;
-  const bankIdx = bankBlocks.findIndex((b) => b.text === needed);
-  if (bankIdx !== -1) { selectedBlocks.push(bankBlocks.splice(bankIdx, 1)[0]); drawRebuildZones(false); }
+  let i = selectedBlocks.findIndex((b, idx) => b.text !== originalBlocks[idx].text);
+  if (i === -1) { if (selectedBlocks.length === originalBlocks.length) return; i = selectedBlocks.length; }
+  else bankBlocks.push(...selectedBlocks.splice(i));
+  const idx = bankBlocks.findIndex((b) => b.text === originalBlocks[i].text);
+  if (idx !== -1) { selectedBlocks.push(bankBlocks.splice(idx, 1)[0]); drawRebuildZones(false); }
 });
-resetRebuildBtn.addEventListener("click", () => { if (currentCard) renderCardRebuild(currentCard.text); });
-chunkSizeSelect.addEventListener("change", () => { if (currentCard) renderCardRebuild(currentCard.text); });
+resetRebuildBtn.addEventListener("click", () => currentCard && renderCardRebuild(currentCard.text));
+chunkSizeSelect.addEventListener("change", () => currentCard && renderCardRebuild(currentCard.text));
 
-// MODE 3: FIRST-LETTER RECALL
-function makeInitialHint(word) {
-  return word.replace(/[A-Za-z0-9]+/g, (part) => part[0] + "_".repeat(Math.max(part.length - 1, 0)));
-}
-
+// MODE 3: FIRST-LETTER
 function renderInitialsMode(text) {
-  const cleanText = text.replace(/\{\{|\}\}/g, "").trim();
-  const words = cleanText.split(/\s+/);
   initialsDisplay.innerHTML = "";
-  words.forEach((word) => {
-    const span = document.createElement("span");
-    span.className = "recall-word masked";
-    span.dataset.full = word;
-    span.dataset.hint = makeInitialHint(word);
-    span.textContent = span.dataset.hint;
-    span.addEventListener("click", () => {
-      const isMasked = span.classList.contains("masked");
-      span.classList.toggle("masked", !isMasked);
-      span.classList.toggle("peeked", isMasked);
-      span.textContent = isMasked ? span.dataset.full : span.dataset.hint;
+  text.replace(/\{\{|\}\}/g, "").trim().split(/\s+/).forEach((word) => {
+    const s = document.createElement("span");
+    s.className = "recall-word masked";
+    s.dataset.full = word;
+    s.dataset.hint = word.replace(/[A-Za-z0-9]+/g, (p) => p[0] + "_".repeat(Math.max(p.length - 1, 0)));
+    s.textContent = s.dataset.hint;
+    s.addEventListener("click", () => {
+      const masked = s.classList.toggle("masked");
+      s.classList.toggle("peeked", !masked);
+      s.textContent = masked ? s.dataset.hint : s.dataset.full;
     });
-    initialsDisplay.appendChild(span);
+    initialsDisplay.appendChild(s);
   });
 }
+initialsRevealAllBtn.addEventListener("click", () => initialsDisplay.querySelectorAll(".recall-word").forEach((s) => { s.classList.remove("masked"); s.classList.add("peeked"); s.textContent = s.dataset.full; }));
+initialsHideAllBtn.addEventListener("click", () => initialsDisplay.querySelectorAll(".recall-word").forEach((s) => { s.classList.add("masked"); s.classList.remove("peeked"); s.textContent = s.dataset.hint; }));
 
-initialsRevealAllBtn.addEventListener("click", () => {
-  initialsDisplay.querySelectorAll(".recall-word").forEach((s) => { s.classList.remove("masked"); s.classList.add("peeked"); s.textContent = s.dataset.full; });
-});
-initialsHideAllBtn.addEventListener("click", () => {
-  initialsDisplay.querySelectorAll(".recall-word").forEach((s) => { s.classList.add("masked"); s.classList.remove("peeked"); s.textContent = s.dataset.hint; });
-});
-
-// MODE 4: VANISHING / BLIND RECALL
-function initVanishMode(text) {
-  blindTypeInput.value = "";
-  setBanner(blindTypeResult, "", "");
-  generateVanishMask(text);
-}
-
+// MODE 4: VANISHING
+function initVanishMode(text) { blindTypeInput.value = ""; setBanner(blindTypeResult, "", ""); generateVanishMask(text); }
 function generateVanishMask(text) {
-  const cleanText = text.replace(/\{\{|\}\}/g, "").trim();
-  const words = cleanText.split(/\s+/);
-  const indices = words.map((_, i) => i);
-  const hideCount = Math.round((vanishLevel / 100) * words.length);
-  vanishMaskIndices = new Set(shuffleArray(indices).slice(0, hideCount));
+  const words = text.replace(/\{\{|\}\}/g, "").trim().split(/\s+/);
+  vanishMaskIndices = new Set(shuffleArray(words.map((_, i) => i)).slice(0, Math.round((vanishLevel / 100) * words.length)));
   vanishDisplay.innerHTML = "";
   words.forEach((word, idx) => {
-    const span = document.createElement("span");
+    const s = document.createElement("span");
     if (vanishMaskIndices.has(idx)) {
-      span.className = "recall-word masked";
-      span.dataset.full = word;
-      span.dataset.hint = "•".repeat(Math.min(word.length, 6));
-      span.textContent = span.dataset.hint;
-      span.addEventListener("click", () => {
-        const isMasked = span.classList.contains("masked");
-        span.classList.toggle("masked", !isMasked);
-        span.classList.toggle("peeked", isMasked);
-        span.textContent = isMasked ? span.dataset.full : span.dataset.hint;
-      });
-    } else {
-      span.className = "recall-word";
-      span.textContent = word;
-    }
-    vanishDisplay.appendChild(span);
+      s.className = "recall-word masked"; s.dataset.full = word; s.dataset.hint = "•".repeat(Math.min(word.length, 6)); s.textContent = s.dataset.hint;
+      s.addEventListener("click", () => { const m = s.classList.toggle("masked"); s.classList.toggle("peeked", !m); s.textContent = m ? s.dataset.hint : s.dataset.full; });
+    } else { s.className = "recall-word"; s.textContent = word; }
+    vanishDisplay.appendChild(s);
   });
 }
-
-document.querySelectorAll(".vanish-lvl-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    vanishLevel = parseInt(btn.dataset.lvl, 10);
-    document.querySelectorAll(".vanish-lvl-btn").forEach((b) => b.classList.toggle("active", b === btn));
-    if (currentCard) generateVanishMask(currentCard.text);
-  });
-});
-vanishReshuffleBtn.addEventListener("click", () => { if (currentCard) generateVanishMask(currentCard.text); });
-
+document.querySelectorAll(".vanish-lvl-btn").forEach((btn) => btn.addEventListener("click", () => {
+  vanishLevel = parseInt(btn.dataset.lvl, 10);
+  document.querySelectorAll(".vanish-lvl-btn").forEach((b) => b.classList.toggle("active", b === btn));
+  if (currentCard) generateVanishMask(currentCard.text);
+}));
+vanishReshuffleBtn.addEventListener("click", () => currentCard && generateVanishMask(currentCard.text));
 checkBlindTypeBtn.addEventListener("click", () => {
   if (!currentCard) return;
-  const targetWords = normalizeText(currentCard.text.replace(/\{\{|\}\}/g, ""), true).split(" ").filter(Boolean);
-  const typedWords = normalizeText(blindTypeInput.value, true).split(" ").filter(Boolean);
-  if (!typedWords.length) { setBanner(blindTypeResult, "error", "Type your paragraph from memory first."); return; }
-  let matches = 0;
-  const targetBag = [...targetWords];
-  typedWords.forEach((w) => {
-    const idx = targetBag.indexOf(w);
-    if (idx !== -1) { matches++; targetBag.splice(idx, 1); }
-  });
-  const pct = Math.round((matches / targetWords.length) * 100);
-  setBanner(blindTypeResult, pct >= 85 ? "success" : "info", `Accuracy: <strong>${pct}%</strong> (${matches} / ${targetWords.length} words recalled).`);
+  const target = normalizeText(currentCard.text.replace(/\{\{|\}\}/g, ""), true).split(" ").filter(Boolean);
+  const typed = normalizeText(blindTypeInput.value, true).split(" ").filter(Boolean);
+  if (!typed.length) { setBanner(blindTypeResult, "error", "Type or dictate from memory first."); return; }
+  let matches = 0, bag = [...target];
+  typed.forEach((w) => { const i = bag.indexOf(w); if (i !== -1) { matches++; bag.splice(i, 1); } });
+  const pct = Math.round((matches / target.length) * 100);
+  setBanner(blindTypeResult, pct >= 85 ? "success" : "info", `Accuracy: <strong>${pct}%</strong> (${matches} / ${target.length} words).`);
 });
 clearBlindTypeBtn.addEventListener("click", () => { blindTypeInput.value = ""; setBanner(blindTypeResult, "", ""); });
 
-// MODE 5: UNSEEN QUESTION ADAPTATION
+// MODE 5: ADAPT
 function initAdaptMode(text) {
-  currentAdaptPrompt = "";
-  adaptPromptText.textContent = 'Click "New Unseen Prompt" to generate a curveball question tailored to this paragraph.';
-  adaptResponseInput.value = "";
-  adaptOriginalBox.textContent = text.replace(/\{\{|\}\}/g, "");
-  adaptOriginalBox.classList.add("hidden");
-  adaptFeedbackBox.classList.add("hidden");
+  currentAdaptPrompt = ""; adaptPromptText.textContent = 'Click "New Prompt" to generate a curveball HSC question for this paragraph.';
+  adaptResponseInput.value = ""; adaptOriginalBox.textContent = text.replace(/\{\{|\}\}/g, "");
+  adaptOriginalBox.classList.add("hidden"); adaptFeedbackBox.classList.add("hidden");
 }
-
 generateAdaptPromptBtn.addEventListener("click", async () => {
   if (!currentCard) return;
-  const cleanPara = currentCard.text.replace(/\{\{|\}\}/g, "");
   if (!localStorage.getItem(API_KEY_STORAGE)) {
-    currentAdaptPrompt = `To what extent does the core argument in your paragraph reveal deeper tensions or limitations within ${studyDeckSubject.textContent}?`;
-    adaptPromptText.textContent = currentAdaptPrompt;
-    return;
+    currentAdaptPrompt = `To what extent does this argument reveal deeper tensions or limitations in ${studyDeckSubject.textContent}?`;
+    adaptPromptText.textContent = currentAdaptPrompt; return;
   }
-  adaptPromptText.textContent = "Generating a curveball HSC essay question...";
+  adaptPromptText.textContent = "Generating curveball prompt...";
   try {
-    const prompt = `You are a NSW HSC exam writer for ${studyDeckSubject.textContent}. Read this student's memorised essay paragraph and write ONE challenging, unseen HSC essay question (1-2 sentences) that forces them to pivot and adapt their argument rather than regurgitate it.\n\nPARAGRAPH:\n${cleanPara}`;
-    currentAdaptPrompt = (await callGeminiText(prompt)).trim();
+    currentAdaptPrompt = (await callGeminiText(`NSW HSC exam writer for ${studyDeckSubject.textContent}. Write ONE challenging unseen essay question (1-2 sentences) forcing the student to adapt this paragraph rather than regurgitate it:\n\n${currentCard.text.replace(/\{\{|\}\}/g, "")}`)).trim();
     adaptPromptText.textContent = currentAdaptPrompt;
-  } catch (err) {
-    adaptPromptText.textContent = "Could not reach Gemini API. Check your key in Settings.";
-  }
+  } catch { adaptPromptText.textContent = "Could not reach Gemini API."; }
 });
-
 peekOriginalAdaptBtn.addEventListener("click", () => adaptOriginalBox.classList.toggle("hidden"));
-
 gradeAdaptBtn.addEventListener("click", async () => {
   const ans = adaptResponseInput.value.trim();
-  if (!ans) { adaptFeedbackBox.classList.remove("hidden"); adaptFeedbackBox.textContent = "Write your adapted topic sentence / pivot first."; return; }
-  if (!localStorage.getItem(API_KEY_STORAGE)) { adaptFeedbackBox.classList.remove("hidden"); adaptFeedbackBox.textContent = "Add a Gemini API key in Settings to grade your adaptation."; return; }
-  adaptFeedbackBox.classList.remove("hidden");
-  adaptFeedbackBox.textContent = "Evaluating your Band 6 adaptation...";
+  if (!ans) { adaptFeedbackBox.classList.remove("hidden"); adaptFeedbackBox.textContent = "Write your adapted pivot first."; return; }
+  if (!localStorage.getItem(API_KEY_STORAGE)) { adaptFeedbackBox.classList.remove("hidden"); adaptFeedbackBox.textContent = "Add a Gemini API key in Settings to grade."; return; }
+  adaptFeedbackBox.classList.remove("hidden"); adaptFeedbackBox.textContent = "Grading adaptation...";
   try {
-    const prompt = `You are a strict NSW HSC marker for ${studyDeckSubject.textContent}.\nUnseen Question: ${currentAdaptPrompt || "General HSC Essay Prompt"}\nStudent's Base Memorised Paragraph: ${currentCard.text.replace(/\{\{|\}\}/g, "")}\nStudent's Adapted Pivot: ${ans}\n\nGive concise feedback:\n1. Adaptation Score (out of 10)\n2. Did they genuinely answer the curveball or just paste their memorised line?\n3. One sharper Band 6 rewrite of their topic sentence.`;
-    adaptFeedbackBox.textContent = await callGeminiText(prompt);
-  } catch (err) {
-    adaptFeedbackBox.textContent = "Could not reach Gemini API.";
-  }
+    adaptFeedbackBox.textContent = await callGeminiText(`Strict NSW HSC marker for ${studyDeckSubject.textContent}.\nPrompt: ${currentAdaptPrompt}\nBase Paragraph: ${currentCard.text.replace(/\{\{|\}\}/g, "")}\nAdapted Pivot: ${ans}\n\nGive: 1) Score /10, 2) Whether they genuinely pivoted, 3) One sharper Band 6 rewrite.`);
+  } catch { adaptFeedbackBox.textContent = "Could not reach Gemini API."; }
 });
 
 // ===== SM-2 SPACED REPETITION =====
@@ -2100,46 +1684,32 @@ function calculateNextInterval(card, rating) {
   if (rating === "good") return { interval: reps === 0 ? 1 : reps === 1 ? 3 : interval * ease, ease, reps: reps + 1 };
   return { interval: reps === 0 ? 4 : interval * ease * 1.3, ease: ease + 0.15, reps: reps + 1 };
 }
-
-function updateSRSLabels(card, hEl, gEl, eEl) {
-  hEl.textContent = formatInterval(calculateNextInterval(card, "hard").interval);
-  gEl.textContent = formatInterval(calculateNextInterval(card, "good").interval);
-  eEl.textContent = formatInterval(calculateNextInterval(card, "easy").interval);
+function updateSRSLabels(card, h, g, e) {
+  h.textContent = formatInterval(calculateNextInterval(card, "hard").interval);
+  g.textContent = formatInterval(calculateNextInterval(card, "good").interval);
+  e.textContent = formatInterval(calculateNextInterval(card, "easy").interval);
 }
-
 document.querySelectorAll("#flashcardBox .srs-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     if (!currentCard) return;
-    const rating = btn.dataset.rating;
-    const res = calculateNextInterval(currentCard, rating);
+    const rating = btn.dataset.rating, res = calculateNextInterval(currentCard, rating);
     Object.assign(currentCard, res);
     reviewHistory.push({ ts: Date.now(), deckId: activeDeckId, cardId: currentCard.id, rating });
-    const finishedId = studyQueue.shift();
-    if (rating === "again") {
-      currentCard.due = Date.now();
-      studyQueue.push(finishedId);
-    } else {
-      currentCard.due = Date.now() + res.interval * 86400000;
-    }
-    saveAll();
-    loadNextCard();
+    const id = studyQueue.shift();
+    if (rating === "again") { currentCard.due = Date.now(); studyQueue.push(id); }
+    else currentCard.due = Date.now() + res.interval * 86400000;
+    saveAll(); loadNextCard();
   });
 });
 
-// ===== ESC KEY TO EXIT FULL SCREEN =====
+// ===== ESC FULLSCREEN & NAV =====
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    const activeFs = document.querySelector(".hsc-item.fullscreen-mode");
-    if (activeFs) {
-      activeFs.classList.remove("fullscreen-mode");
-      const btn = activeFs.querySelector(".fullscreen-q-btn");
-      if (btn) btn.innerHTML = "&#x26F6; Full Screen";
-      document.body.style.overflow = "";
-    }
+    const fs = document.querySelector(".hsc-item.fullscreen-mode");
+    if (fs) { fs.classList.remove("fullscreen-mode"); fs.querySelector(".fullscreen-q-btn").innerHTML = "&#x26F6; Focus"; document.body.style.overflow = ""; }
   }
 });
 
-// ===== NAVIGATION LISTENERS =====
 homeBrandBtn.addEventListener("click", () => showView("home"));
 navHomeBtn.addEventListener("click", () => showView("home"));
 navTrackerBtn.addEventListener("click", () => showView("tracker"));
