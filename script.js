@@ -42,31 +42,309 @@ const NESA_VERB_GUIDES = {
   "Compare and contrast": "Show how things are similar AND different.",
 };
 
-const HSC_SUBJECT_BLUEPRINTS = {
-  economics: `NSW HSC Economics formatting rules (apply ONLY to the student's target focus):
-- Refer to "the Australian economy" or "an economy other than Australia you have studied" — NEVER hardcode a specific foreign country unless it is a self-contained stimulus table.
-- If stimulus is enabled, include a compact, realistic data table or indicator snapshot directly tied to the target focus.
-- Require explicit cause-and-effect economic linkages in the scaffold and criteria.`,
+// ===== OFFICIAL NSW NESA YEAR 12 SYLLABUS MAP (MODULE ISOLATION) =====
+const HSC_SYLLABUS_MAP = {
+  geography: [
+    {
+      name: "Global Sustainability",
+      keywords: [
+        "sustainability", "pillar", "pillars", "esd", "ecologically sustainable",
+        "global economic activity", "economic activity", "intergenerational",
+        "intragenerational", "precautionary", "measuring sustainability",
+        "circular economy", "sdg", "sustainable development", "triple bottom line"
+      ],
+      rules: `Focus Area: Global Sustainability (2022 NSW HSC Geography Syllabus).
+- Covers: nature/principles of sustainability, pillars of sustainability (environmental, social, economic), measuring sustainability, and ONE global economic activity.
+- Allowed open case-study phrasing (ONLY when a case study is appropriate): "With reference to ONE global economic activity you have studied...".
+- NEVER hardcode a specific global economic activity (e.g. viticulture, tourism) unless in a self-contained unseen stimulus.`,
+    },
+    {
+      name: "Rural and Urban Places",
+      keywords: [
+        "rural", "urban", "megacity", "megacities", "world city", "world cities",
+        "large city", "urbanisation", "urban dynamics", "gentrification",
+        "suburbanisation", "urban consolidation", "urban decay", "urban renewal",
+        "settlement", "spatial pattern", "counter-urbanisation", "regional"
+      ],
+      rules: `Focus Area: Rural and Urban Places (2022 NSW HSC Geography Syllabus).
+- Covers: rural and urban settlements, urbanisation, urban dynamics, megacities, world cities, and change in a rural or urban place.
+- Allowed open case-study phrasing: "With reference to a rural or urban place you have studied..." or "With reference to a large city or megacity...".
+- NEVER hardcode a specific school-chosen place (e.g. Barangaroo, Pyrmont) in the question stem.`,
+    },
+    {
+      name: "Ecosystems and Global Biodiversity",
+      keywords: [
+        "ecosystem", "ecosystems", "biodiversity", "biophysical", "vulnerability",
+        "resilience", "trophic", "food web", "succession", "flora", "fauna",
+        "species", "habitat", "biosphere", "lithosphere", "hydrosphere",
+        "atmosphere", "ecosystem management", "invasive", "coral", "wetland", "forest"
+      ],
+      rules: `Focus Area: Ecosystems and Global Biodiversity (2022 NSW HSC Geography Syllabus).
+- Covers: functioning of ecosystems, biophysical interactions, vulnerability and resilience, biodiversity, human impacts, and ecosystem management/protection.
+- Allowed open case-study phrasing: "With reference to ONE ecosystem you have studied..." (or TWO ecosystems).
+- NEVER hardcode a specific school-chosen ecosystem (e.g. Great Barrier Reef, Homebush Bay) in the question stem.`,
+    },
+  ],
 
-  legal: `NSW HSC Legal Studies formatting rules (apply ONLY to the student's target focus):
-- NEVER force a niche school-chosen case or media event in the question stem unless it is a self-contained hypothetical in 'stimulus' or a core syllabus instrument. Phrase questions so students integrate their own legislation, cases, media, and international instruments.
-- Reward legal effectiveness criteria (enforceability, responsiveness, resource efficiency, accessibility, protection of individual rights, rule of law) where relevant to the target focus.`,
+  economics: [
+    {
+      name: "Topic 1: The Global Economy",
+      keywords: [
+        "globalisation", "global economy", "free trade", "protection", "tariff",
+        "subsidy", "quota", "wto", "imf", "world bank", "trading bloc", "eu",
+        "apec", "asean", "comparative advantage", "case study", "economic development",
+        "hdi", "gni", "international business cycle", "trade liberalisation"
+      ],
+      rules: `Topic 1: The Global Economy (NSW HSC Economics).
+- Covers: globalisation, international trade, free trade vs protection, international organisations, economic growth vs development.
+- Allowed case-study phrasing: "With reference to an economy other than Australia you have studied...".`,
+    },
+    {
+      name: "Topic 2: Australia's Place in the Global Economy",
+      keywords: [
+        "bop", "balance of payments", "cad", "current account", "bogs", "npy",
+        "capital and financial", "exchange rate", "aud", "twi", "appreciation",
+        "depreciation", "terms of trade", "tot", "j-curve", "foreign debt",
+        "net foreign liabilities", "valuation effect", "fta", "international competitiveness"
+      ],
+      rules: `Topic 2: Australia's Place in the Global Economy (NSW HSC Economics).
+- Covers: Balance of Payments (BOGS, NPY, CAD, KAFA), exchange rates (AUD/TWI), terms of trade, and Australia's trade/financial flows.
+- Anchor in the Australian economy; include a realistic data snapshot if stimulus is enabled.`,
+    },
+    {
+      name: "Topic 3: Economic Issues",
+      keywords: [
+        "economic growth", "aggregate demand", "multiplier", "mpc", "mps",
+        "unemployment", "nairu", "okun", "cyclical", "structural", "frictional",
+        "inflation", "cpi", "headline", "underlying", "demand-pull", "cost-push",
+        "phillips curve", "external stability", "gini", "lorenz", "inequality",
+        "distribution of income", "environmental sustainability", "externality", "market failure"
+      ],
+      rules: `Topic 3: Economic Issues (NSW HSC Economics).
+- Covers: economic growth, unemployment, inflation, external stability, distribution of income/wealth, and environmental sustainability.
+- Test explicit economic relationships (e.g. AD components, multiplier, Phillips curve, Gini/Lorenz, externalities) in the Australian economy.`,
+    },
+    {
+      name: "Topic 4: Economic Policies and Management",
+      keywords: [
+        "fiscal", "budget", "monetary", "rba", "cash rate", "transmission mechanism",
+        "dmo", "open market", "microeconomic", "supply-side", "labour market",
+        "enterprise bargaining", "fair work", "deregulation", "privatisation",
+        "policy mix", "time lag", "crowding out", "automatic stabiliser", "discretionary"
+      ],
+      rules: `Topic 4: Economic Policies and Management (NSW HSC Economics).
+- Covers: macroeconomic policies (fiscal & monetary), microeconomic/labour market policies, policy mix, effectiveness, and limitations/time lags.
+- Anchor in contemporary Australian policy settings and macroeconomic objectives.`,
+    },
+  ],
 
-  english: `NSW HSC English Advanced (2024 Syllabus / 2027 HSC) formatting rules (apply ONLY to the student's target focus):
-- Never force a random prescribed text unless named in the student's focus/notes. Use "author" and "audience" (not composer/responder). Note: Texts and Human Experiences does not require a related text.
-- If stimulus is enabled, write a genuine, original literary extract (6-12 lines of prose, poetry, or nonfiction) with deliberate craft directly aligned to the target focus.
-- Reward textual analysis (quote + technique + effect + conceptual link), not plot summary.`,
+  legal: [
+    {
+      name: "Core 1: Crime",
+      keywords: [
+        "crime", "criminal", "mens rea", "actus reus", "strict liability", "police",
+        "arrest", "bail", "remand", "warrant", "interrogation", "charge", "trial",
+        "jury", "adversarial", "defence", "defences", "sentencing", "punishment",
+        "aggravating", "mitigating", "parole", "young offender", "doli incapax",
+        "international crime", "icc", "extradition", "diversionary", "circle sentencing"
+      ],
+      rules: `Core 1: Crime (NSW HSC Legal Studies).
+- Covers: nature of crime, criminal investigation, criminal trial, sentencing/punishment, young offenders, and international crime.
+- Require NSW/Australian legislation, cases, and media/statistics in criteria; never force niche non-mandated cases in the question stem.`,
+    },
+    {
+      name: "Core 2: Human Rights",
+      keywords: [
+        "human right", "human rights", "udhr", "iccpr", "icescr", "charter of rights",
+        "ahrc", "abolition of slavery", "trade union", "universal suffrage",
+        "self-determination", "environmental rights", "peace rights", "ngo", "igo",
+        "incorporation", "ratification", "contemporary human rights"
+      ],
+      rules: `Core 2: Human Rights (NSW HSC Legal Studies).
+- Covers: nature/development of human rights, promoting and enforcing human rights (international & Australian domestic), and a contemporary human rights issue.
+- Use open phrasing for contemporary human rights issues ("a contemporary human rights issue you have studied").`,
+    },
+    {
+      name: "Option: World Order",
+      keywords: [
+        "world order", "r2p", "responsibility to protect", "sanction", "sanctions",
+        "unsc", "security council", "veto", "icj", "peacekeeping", "nuclear",
+        "state sovereignty", "multilateralism", "jus cogens", "interstate",
+        "intrastate", "regional", "conflict resolution", "geneva", "nato"
+      ],
+      rules: `Option: World Order (NSW HSC Legal Studies).
+- Covers: nature of world order, legal and non-legal responses (UN, UNSC, ICJ, ICC, treaties, R2P, sanctions, NGOs, media), and contemporary issues.
+- Allow students to apply their own international conflicts/examples unless given a self-contained stimulus.`,
+    },
+    {
+      name: "Option: Family / Consumers / Global Environmental Protection",
+      keywords: [
+        "family", "marriage", "divorce", "domestic violence", "advo", "surrogacy",
+        "adoption", "consumer", "acl", "credit", "warranty", "global environmental",
+        "climate treaty", "paris agreement", "whaling", "biodiversity treaty"
+      ],
+      rules: `HSC Legal Studies Option Topic.
+- Stay strictly within the exact option topic indicated by the student's focus (Family, Consumers, or Global Environmental Protection).
+- Assess legal/non-legal responses using effectiveness criteria and require legislation/cases/media.`,
+    },
+  ],
 
-  geography: `NSW HSC Geography (2022 Syllabus) formatting rules (apply ONLY to the student's target focus):
-- STRICT NESA CASE-STUDY RULE: NEVER ask directly about a specific school-chosen case study (e.g. Great Barrier Reef, Barangaroo) because specific case studies are NOT mandated on the syllabus.
-- ALWAYS use authentic NESA open wording: "With reference to ONE ecosystem you have studied...", "With reference to a rural or urban place you have studied...", or "With reference to ONE global economic activity you have studied...".
-- If stimulus is enabled, provide self-contained unseen data (climate/biophysical table, population/urbanisation stats, fieldwork excerpt, or sustainability indicators) tied directly to the target focus.`,
+  english: [
+    {
+      name: "Common Module: Texts and Human Experiences",
+      keywords: [
+        "human experience", "human experiences", "anomal", "paradox", "inconsistenc",
+        "individual and collective", "collective", "unseen", "paper 1",
+        "cold enough for snow", "1984", "crucible", "merchant of venice", "billy elliot"
+      ],
+      rules: `Common Module: Texts and Human Experiences (2024 Syllabus / 2027 HSC English Advanced).
+- Use "author" and "audience" (NOT composer/responder). NO related text is required.
+- For unseen short answers with stimulus, write an original 6-12 line literary extract with deliberate craft and ask HOW form/language features represent human experiences.`,
+    },
+    {
+      name: "Module A: Textual Conversations",
+      keywords: [
+        "textual conversation", "resonances", "dissonances", "reimagin", "reframing",
+        "comparative", "intertextual", "tempest", "hag-seed", "richard iii", "looking for richard",
+        "mrs dalloway", "the hours", "keats", "bright star", "plath", "hughes"
+      ],
+      rules: `Module A: Textual Conversations (NSW HSC English Advanced).
+- Focus strictly on comparative interplay, resonances/dissonances, and how shifting contexts reshape meaning between paired texts.
+- Use "author" and "audience".`,
+    },
+    {
+      name: "Module B: Critical Study of Literature",
+      keywords: [
+        "critical study", "textual integrity", "enduring value", "personal engagement",
+        "critical engagement", "t.s. eliot", "hamlet", "king henry", "jane austen", "emma",
+        "great expectations", "artist of the floating world"
+      ],
+      rules: `Module B: Critical Study of Literature (NSW HSC English Advanced).
+- Focus strictly on textual integrity, distinctive form/language, and personal/critical evaluation of a single text.
+- Use "author" and "audience".`,
+    },
+    {
+      name: "Module C: The Craft of Writing",
+      keywords: [
+        "craft of writing", "imaginative", "discursive", "persuasive", "reflection",
+        "motif", "voice", "stylistic", "mod c", "module c"
+      ],
+      rules: `Module C: The Craft of Writing (NSW HSC English Advanced).
+- Focus strictly on crafting imaginative, discursive, or persuasive pieces and/or writing analytical reflection statements on stylistic choices.`,
+    },
+  ],
 
-  maths: `NSW HSC Mathematics Advanced formatting rules (apply ONLY to the student's target focus):
-- Write concrete, solvable mathematical problems with exact functions, equations, intervals, or datasets directly testing the target focus.
-- For 4+ mark questions, use authentic multi-part NESA structure: (a), (b), (c).
-- Put the full worked solution in 'scaffold' and exact mark-by-mark allocation in 'criteria'.`,
+  maths: [
+    {
+      name: "Graphs and Equations",
+      keywords: [
+        "graph", "transformation", "dilation", "translation", "reflection",
+        "absolute value", "inequalit", "reciprocal", "asymptote", "domain", "range"
+      ],
+      rules: `NSW HSC Mathematics Advanced: Graphs and Equations (MA-F2).
+- Write exact algebraic/graphing problems with concrete functions and multi-part (a), (b), (c) structure.`,
+    },
+    {
+      name: "Applications of Differentiation (MA-C3)",
+      keywords: [
+        "differentiation", "derivative", "stationary", "inflection", "concavity",
+        "curve sketch", "optimisation", "optimization", "maximum", "minimum",
+        "rate of change", "tangent", "normal", "ma-c3"
+      ],
+      rules: `NSW HSC Mathematics Advanced: Applications of Differentiation (MA-C3).
+- Write concrete calculus problems with exact functions, intervals, and step-by-step worked solutions in 'scaffold'.`,
+    },
+    {
+      name: "Integral Calculus (MA-C4)",
+      keywords: [
+        "integral", "integration", "primitive", "antiderivative", "trapezoidal",
+        "area under", "area between", "definite integral", "indefinite", "ma-c4"
+      ],
+      rules: `NSW HSC Mathematics Advanced: Integral Calculus (MA-C4).
+- Write concrete integration/area/trapezoidal rule problems with exact functions and step-by-step worked solutions in 'scaffold'.`,
+    },
+    {
+      name: "Financial Mathematics & Series",
+      keywords: [
+        "sequence", "series", "arithmetic", "geometric", "limiting sum", "annuit",
+        "superannuation", "loan", "repayment", "compound interest", "depreciation", "finance"
+      ],
+      rules: `NSW HSC Mathematics Advanced: Sequences, Series & Financial Mathematics (MA-M1).
+- Write concrete numerical problems (e.g. loan tables, annuities, series proofs) with step-by-step worked solutions in 'scaffold'.`,
+    },
+    {
+      name: "Probability & Statistical Analysis",
+      keywords: [
+        "probability", "random variable", "pdf", "cdf", "normal distribution",
+        "z-score", "standard deviation", "variance", "bivariate", "pearson",
+        "correlation", "regression", "least-squares", "scatter"
+      ],
+      rules: `NSW HSC Mathematics Advanced: Statistical Analysis (MA-S2 / MA-S3).
+- Write concrete probability/distribution/bivariate data problems with exact datasets or PDFs and worked solutions in 'scaffold'.`,
+    },
+  ],
 };
+
+function getSubjectKey(subj) {
+  const s = (subj || "").toLowerCase();
+  if (s.includes("geo")) return "geography";
+  if (s.includes("econ")) return "economics";
+  if (s.includes("legal")) return "legal";
+  if (s.includes("eng")) return "english";
+  if (s.includes("math")) return "maths";
+  return null;
+}
+
+function detectSyllabusModule(subj, selectedModule, focus, setName, contextNotes) {
+  const key = getSubjectKey(subj);
+  const modules = key ? HSC_SYLLABUS_MAP[key] : null;
+  if (!modules) return { matched: null, excluded: [] };
+
+  if (selectedModule && selectedModule !== "auto") {
+    const exact = modules.find((m) => m.name === selectedModule);
+    if (exact) {
+      return {
+        matched: exact,
+        excluded: modules.filter((m) => m.name !== exact.name).map((m) => m.name),
+      };
+    }
+  }
+
+  // Score focus first (heaviest weight), then setName, then snippet of notes
+  const focusLower = (focus || "").toLowerCase();
+  const setLower = (setName || "").toLowerCase();
+  const notesLower = (contextNotes || "").slice(0, 3000).toLowerCase();
+
+  let best = null;
+  let bestScore = 0;
+
+  modules.forEach((mod) => {
+    let score = 0;
+    const modNameLower = mod.name.toLowerCase();
+    if (focusLower && focusLower.includes(modNameLower)) score += 20;
+    if (setLower && setLower.includes(modNameLower)) score += 10;
+
+    mod.keywords.forEach((kw) => {
+      if (focusLower.includes(kw)) score += 6;
+      if (setLower.includes(kw)) score += 3;
+      if (notesLower.includes(kw)) score += 1;
+    });
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = mod;
+    }
+  });
+
+  if (best && bestScore >= 3) {
+    return {
+      matched: best,
+      excluded: modules.filter((m) => m.name !== best.name).map((m) => m.name),
+    };
+  }
+
+  return { matched: null, excluded: [], allNames: modules.map((m) => m.name) };
+}
 
 let subjects = safeLoad(SUBJECTS_KEY, [...DEFAULT_SUBJECTS]);
 if (!Array.isArray(subjects)) subjects = [...DEFAULT_SUBJECTS];
@@ -96,6 +374,7 @@ if (!Array.isArray(reviewHistory)) reviewHistory = [];
 
 // UI State
 let activeSubject = subjects[0] || "Economics";
+let lastPopulatedModuleSubject = null;
 let activeSetFilter = "All";
 let activeSubSetFilter = "All";
 let activeSubTab = "essays";
@@ -209,6 +488,46 @@ const drillMissedMcqBtn = $("drillMissedMcqBtn");
 const renameActiveHscSetBtn = $("renameActiveHscSetBtn");
 const resetMcqSetBtn = $("resetMcqSetBtn");
 const hscActiveQuestionsList = $("hscActiveQuestionsList");
+
+// Auto-inject Syllabus Module / Focus Area selector right above Target Focus
+let genSyllabusModule = $("genSyllabusModule");
+if (!genSyllabusModule && genFocus) {
+  const focusField = genFocus.closest(".field");
+  if (focusField && focusField.parentElement) {
+    const modField = document.createElement("div");
+    modField.className = "field full";
+    modField.id = "genModuleWrap";
+    modField.innerHTML = `
+      <label for="genSyllabusModule">Syllabus Focus Area / Module (Locks Topic Boundary)</label>
+      <select id="genSyllabusModule"></select>
+    `;
+    focusField.parentElement.insertBefore(modField, focusField);
+    genSyllabusModule = $("genSyllabusModule");
+  }
+}
+
+function populateSyllabusModules(subj) {
+  if (!genSyllabusModule) return;
+  const wrap = $("genModuleWrap");
+  const key = getSubjectKey(subj);
+  const modules = key ? HSC_SYLLABUS_MAP[key] : null;
+  if (!modules || !modules.length) {
+    if (wrap) wrap.classList.add("hidden");
+    genSyllabusModule.innerHTML = `<option value="auto">Auto-Detect from Focus</option>`;
+    return;
+  }
+  if (wrap) wrap.classList.remove("hidden");
+  const prevVal = lastPopulatedModuleSubject === subj ? genSyllabusModule.value : "auto";
+  lastPopulatedModuleSubject = subj;
+  genSyllabusModule.innerHTML = `<option value="auto">Auto-Detect from Focus (Recommended)</option>`;
+  modules.forEach((m) => {
+    const opt = document.createElement("option");
+    opt.value = m.name;
+    opt.textContent = m.name;
+    if (m.name === prevVal) opt.selected = true;
+    genSyllabusModule.appendChild(opt);
+  });
+}
 
 const editorHeading = $("editorHeading");
 const cancelEditBtn = $("cancelEditBtn");
@@ -939,6 +1258,7 @@ function renderSubjectWorkspace() {
   const now = Date.now();
   subjectWorkspaceTitle.textContent = activeSubject;
   switchSubTab(activeSubTab);
+  populateSyllabusModules(activeSubject);
   renderSetBar();
   renderBottomSubSetBar();
 
@@ -1160,7 +1480,7 @@ function renderActiveHscSet(setName) {
       return;
     }
 
-    // SHORT ANSWER (Handwritten Photo Upload + Think Out Loud + Smallest Hint)
+    // SHORT ANSWER
     const markNum = parseInt(String(q.marks).match(/\d+/)?.[0] || "5", 10);
     const defaultSeconds = Math.round(markNum * 1.8 * 60);
     let remaining = defaultSeconds;
@@ -1216,7 +1536,7 @@ function renderActiveHscSet(setName) {
         </div>
       </div>
       <div class="detail-box ai-box ai-fb hidden"></div>
-      ${q.scaffold ? `<div class="detail-box scaffold hidden">${q.targetedFocus ? `<strong>Targeted Focus:</strong> ${escapeHTML(q.targetedFocus)}\n\n` : ""}<strong>Band 6 Plan${isBlindDrillMode ? ` (${escapeHTML(q.set)})` : ""}:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
+      ${q.scaffold ? `<div class="detail-box scaffold hidden">${q.syllabusModule ? `<strong>Syllabus Area:</strong> ${escapeHTML(q.syllabusModule)}\n` : ""}${q.targetedFocus ? `<strong>Targeted Focus:</strong> ${escapeHTML(q.targetedFocus)}\n\n` : ""}<strong>Band 6 Plan${isBlindDrillMode ? ` (${escapeHTML(q.set)})` : ""}:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
       <div class="detail-box crit hidden"><strong>Marking Criteria:</strong>\n${escapeHTML(q.criteria)}</div>
     `;
 
@@ -1302,7 +1622,7 @@ function renderActiveHscSet(setName) {
       }
       hintBox.textContent = "Finding the smallest nudge...";
       try {
-        const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\n${q.targetedFocus ? `Target syllabus concept being assessed: ${q.targetedFocus}\n` : ""}Student's reasoning so far: "${thinkBox.value.trim() || "None yet"}"\nGive ONLY a 1-2 sentence hint that unblocks their next reasoning step WITHOUT giving away the answer.`;
+        const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\n${q.syllabusModule ? `Syllabus Area: ${q.syllabusModule}\n` : ""}${q.targetedFocus ? `Target concept: ${q.targetedFocus}\n` : ""}Student's reasoning so far: "${thinkBox.value.trim() || "None yet"}"\nGive ONLY a 1-2 sentence hint that unblocks their next reasoning step WITHOUT giving away the answer.`;
         hintBox.textContent = await callGeminiText(prompt);
       } catch (err) {
         hintBox.textContent = "Could not reach Gemini API.";
@@ -1330,7 +1650,7 @@ function renderActiveHscSet(setName) {
       aiFeedbackEl.textContent = hasPhotos ? "Reading your handwriting and marking against Band 6 criteria..." : "Marking against Band 6 criteria...";
       try {
         const promptText = `You are a strict NSW HSC marker for ${activeSubject}.
-${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}
+${q.syllabusModule ? `Syllabus Focus Area: ${q.syllabusModule}\n` : ""}${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}
 ${q.targetedFocus ? `Target Concept Assessed: ${q.targetedFocus}\n` : ""}Marking Criteria: ${q.criteria}
 Student Rough Thinking: ${thinkBox.value.trim() || "N/A"}
 ${ans ? `Typed Response:\n${ans}\n` : ""}${hasPhotos ? `The student attached ${uploadedPhotos.length} photo(s) of their handwritten response. Read the handwriting carefully and mark it.` : ""}
@@ -1386,18 +1706,7 @@ genContextFile.addEventListener("change", async (e) => {
   e.target.value = "";
 });
 
-// ===== GEMINI API (WITH 503 AUTO-RETRY) & FOCUS-LOCKED HSC GENERATOR =====
-function getSubjectBlueprint(subj) {
-  const s = (subj || "").toLowerCase();
-  if (s.includes("econ")) return HSC_SUBJECT_BLUEPRINTS.economics;
-  if (s.includes("legal")) return HSC_SUBJECT_BLUEPRINTS.legal;
-  if (s.includes("eng")) return HSC_SUBJECT_BLUEPRINTS.english;
-  if (s.includes("geo")) return HSC_SUBJECT_BLUEPRINTS.geography;
-  if (s.includes("math")) return HSC_SUBJECT_BLUEPRINTS.maths;
-  return `NSW HSC ${subj} formatting rules (apply ONLY to the student's target focus):
-- Write authentic, syllabus-specific NESA exam questions anchored in concrete scenarios, data, or open case-study prompts ("a case study you have studied") — NEVER hardcode non-mandated case studies in the question stem.`;
-}
-
+// ===== GEMINI API (WITH 503 AUTO-RETRY) & MODULE-LOCKED GENERATOR =====
 function parseGeminiJSON(rawText) {
   let cleaned = String(rawText || "").trim();
   cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
@@ -1463,13 +1772,14 @@ async function callGeminiJSON(promptText, qType) {
           items: {
             type: "OBJECT",
             properties: {
+              syllabusModule: { type: "STRING" },
               targetedFocus: { type: "STRING" },
               question: { type: "STRING" },
               options: { type: "ARRAY", items: { type: "STRING" } },
               correctIndex: { type: "INTEGER" },
               explanation: { type: "STRING" },
             },
-            required: ["targetedFocus", "question", "options", "correctIndex", "explanation"],
+            required: ["syllabusModule", "targetedFocus", "question", "options", "correctIndex", "explanation"],
           },
         }
       : {
@@ -1477,6 +1787,7 @@ async function callGeminiJSON(promptText, qType) {
           items: {
             type: "OBJECT",
             properties: {
+              syllabusModule: { type: "STRING" },
               targetedFocus: { type: "STRING" },
               verb: { type: "STRING" },
               marks: { type: "STRING" },
@@ -1485,7 +1796,7 @@ async function callGeminiJSON(promptText, qType) {
               scaffold: { type: "STRING" },
               criteria: { type: "STRING" },
             },
-            required: ["targetedFocus", "verb", "marks", "stimulus", "question", "scaffold", "criteria"],
+            required: ["syllabusModule", "targetedFocus", "verb", "marks", "stimulus", "question", "scaffold", "criteria"],
           },
         };
 
@@ -1497,7 +1808,7 @@ async function callGeminiJSON(promptText, qType) {
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema,
-        temperature: 0.55,
+        temperature: 0.5,
       },
     }),
   });
@@ -1513,6 +1824,7 @@ generateHscBtn.addEventListener("click", async () => {
   const qType = genType.value, markRange = genMarkRange.value, verb = genVerb.value, difficulty = genDifficulty.value;
   const count = parseInt(genCount.value, 10), wantStimulus = genStimulus.value === "auto";
   const focus = genFocus.value.trim(), subtleFocus = genSubtleFocus.checked, contextNotes = genContextNotes.value.trim();
+  const selectedModule = genSyllabusModule ? genSyllabusModule.value : "auto";
 
   const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
   if (!hasKey && qType === "short") {
@@ -1524,55 +1836,77 @@ generateHscBtn.addEventListener("click", async () => {
   const setName = ensureSetExists(activeSubject, genSetName.value.trim() || (activeSetFilter !== "All" ? activeSetFilter : defaultLabel));
   const subSetName = ensureSubSetExists(activeSubject, setName, genSubSetName.value || (activeSubSetFilter !== "All" ? activeSubSetFilter : ""));
 
-  setBanner(subjectStatusBanner, "info", `Writing ${count} NESA-standard ${activeSubject} question(s)...`);
+  const moduleInfo = detectSyllabusModule(activeSubject, selectedModule, focus, setName, contextNotes);
+
+  setBanner(
+    subjectStatusBanner,
+    "info",
+    `Writing ${count} NESA ${activeSubject}${moduleInfo.matched ? ` (${escapeHTML(moduleInfo.matched.name)})` : ""} question(s)...`
+  );
   generateHscBtn.disabled = true;
 
   let results = null, usedAI = false;
 
   if (hasKey) {
     try {
-      const blueprint = getSubjectBlueprint(activeSubject);
+      // Strict Module Boundary Block (prevents cross-topic bleed!)
+      let syllabusBoundaryBlock = "";
+      if (moduleInfo.matched) {
+        syllabusBoundaryBlock = `=== STRICT SYLLABUS MODULE BOUNDARY (DO NOT CROSS) ===
+LOCKED MODULE / FOCUS AREA: "${moduleInfo.matched.name}"
+${moduleInfo.matched.rules}
+
+STRICTLY EXCLUDED MODULES (FORBIDDEN — DO NOT BLEND OR MENTION):
+${moduleInfo.excluded.map((e) => `- ${e}`).join("\n")}
+- NEVER ask about, reference, or pull case-study phrasing from any of the excluded modules above.
+- Set "syllabusModule" to "${moduleInfo.matched.name}" in every question.`;
+      } else {
+        syllabusBoundaryBlock = `=== STRICT SYLLABUS MODULE BOUNDARY (DO NOT CROSS) ===
+1. First, identify the EXACT single NSW NESA Year 12 ${activeSubject} syllabus module/focus area that "${focus || setName}" belongs to${moduleInfo.allNames ? ` (choose ONE from: ${moduleInfo.allNames.join(" | ")})` : ""}.
+2. Write that single module name in "syllabusModule".
+3. Stay 100% INSIDE that single syllabus module. NEVER blend, reference, or pull case-study phrasing from any OTHER module/focus area of ${activeSubject}.
+4. NEVER hardcode non-mandated school-chosen case studies (e.g. Great Barrier Reef, Barangaroo) in the question stem.`;
+      }
 
       const primaryFocusBlock = focus
-        ? `=== #1 MANDATORY TOPIC CONSTRAINT (OVERRIDES EVERYTHING ELSE) ===
-The student requested questions SPECIFICALLY assessing:
+        ? `=== #1 MANDATORY TARGET DOT-POINT / FOCUS ===
+The student specifically wants to be assessed on:
 "${focus}"
 
 NON-NEGOTIABLE RULES:
-1. EVERY SINGLE ONE of the ${count} questions MUST directly assess "${focus}" (if multiple points are listed, spread all of them across the ${count} questions).
-2. ZERO OFF-TOPIC QUESTIONS: Do NOT generate questions on any other syllabus topic outside "${focus}".
-3. In each JSON object, fill "targetedFocus" FIRST with the exact concept from "${focus}" that the question is assessing.
-4. ${
+1. EVERY SINGLE ONE of the ${count} questions MUST directly assess "${focus}" (if multiple points are listed, distribute them across the ${count} questions).
+2. In each JSON object, fill "targetedFocus" with the exact concept from "${focus}" being tested.
+3. ${
             subtleFocus
-              ? `IMPLICIT EXAM FRAMING: Frame each question as a realistic NESA scenario, stimulus problem, or broader syllabus inquiry where a Band 6 student MUST apply "${focus}" in their answer to earn full marks — instead of lazily asking "Define [focus]" or awkwardly copy-pasting the student's raw wording.`
+              ? `IMPLICIT EXAM FRAMING: Write authentic NESA exam scenarios/questions where a Band 6 student MUST independently apply "${focus}" to earn full marks — instead of lazily asking "Define [focus]" or awkwardly pasting raw notes.`
               : `EXPLICIT EXAM FRAMING: Directly name and test "${focus}" in the question stem.`
           }`
-        : `Cover distinct, high-yield Year 12 NSW HSC ${activeSubject} syllabus dot-points. Put the specific syllabus dot-point in "targetedFocus".`;
+        : `Test distinct, high-yield Year 12 NSW NESA syllabus dot-points strictly within the locked module above.`;
 
       const notesInstruction = contextNotes
-        ? `STUDENT NOTES (use these details ONLY to enrich the questions on "${focus || activeSubject}"; use NESA open wording like "one ecosystem/place/economy you have studied" instead of hardcoding personal case studies into the stem):\n${contextNotes.slice(0, 14000)}`
+        ? `STUDENT NOTES (use ONLY details relevant to "${focus || (moduleInfo.matched ? moduleInfo.matched.name : activeSubject)}"; use NESA open phrasing instead of hardcoding personal case studies into the stem):\n${contextNotes.slice(0, 14000)}`
         : `Align strictly to the official NSW NESA Stage 6 Year 12 ${activeSubject} syllabus.`;
 
       const promptText = qType === "mcq"
         ? `You are a senior NSW NESA HSC exam committee writer for ${activeSubject}.
 
-${primaryFocusBlock}
+${syllabusBoundaryBlock}
 
-${blueprint}
+${primaryFocusBlock}
 
 ${notesInstruction}
 
 Create exactly ${count} genuine HSC-standard Multiple Choice Questions (${difficulty}).
-- Every question MUST test "${focus || activeSubject}" through application, stimulus interpretation, or syllabus distinction.
-- NEVER test memorised trivia about a non-mandated school case study unless all facts are given in the question.
+- Every question MUST stay strictly inside the locked syllabus module and directly test "${focus || activeSubject}".
+- NEVER blend concepts from other modules or test trivia about non-mandated school case studies.
 - All 4 options must be plausible and similar in length (no A/B/C/D prefixes).
 
 Return ONLY a valid JSON array of ${count} objects.`
         : `You are a senior NSW NESA HSC exam committee writer and Band 6 senior marker for ${activeSubject}.
 
-${primaryFocusBlock}
+${syllabusBoundaryBlock}
 
-${blueprint}
+${primaryFocusBlock}
 
 ${notesInstruction}
 
@@ -1581,15 +1915,16 @@ SPECIFICATIONS:
 - Marks: ${markRange} (assign an exact integer mark per question, e.g. "6 marks")
 - NESA Directive Verb: ${verb} (each question MUST begin with or clearly centre on the directive verb)
 - Standard: ${difficulty}
-- Stimulus: ${wantStimulus ? "Provide a realistic, self-contained unseen stimulus in 'stimulus' directly tied to the targetedFocus." : "Leave 'stimulus' as an empty string."}
+- Stimulus: ${wantStimulus ? "Provide a realistic, self-contained unseen stimulus in 'stimulus' strictly belonging to the locked module and targetedFocus." : "Leave 'stimulus' as an empty string."}
 
 STRICT QUALITY RULES:
-1. NO NON-SYLLABUS CASE STUDIES IN STEMS (e.g. never ask directly about the Great Barrier Reef, Barangaroo, etc.). Always use NESA's open wording ("ONE ecosystem you have studied", "a rural or urban place you have studied", "an economy other than Australia you have studied").
-2. BANNED GENERIC SLOP: Never write vague filler like "key mechanisms", "key responses", "broader implications", or "contemporary developments".
-3. 'scaffold' MUST be a concrete Band 6 response plan explaining exactly how to apply the 'targetedFocus' concept with syllabus terminology and where to integrate the student's own case study.
-4. 'criteria' MUST be formatted as an authentic NESA mark-band guideline (e.g. "6 marks: ...\\n4-5 marks: ...\\n2-3 marks: ...\\n1 mark: ...") that explicitly requires the 'targetedFocus' concept for top marks.
+1. ZERO CROSS-MODULE BLEED: Every stimulus, question stem, scaffold, and marking criterion MUST belong 100% to the locked syllabus module.
+2. NO NON-SYLLABUS CASE STUDIES IN STEMS: Never hardcode school-chosen case studies in the question stem.
+3. BANNED GENERIC SLOP: Never write vague filler like "key mechanisms", "key responses", "broader implications", or "contemporary developments".
+4. 'scaffold' MUST be a concrete Band 6 response plan explaining how to apply 'targetedFocus' with precise syllabus terminology.
+5. 'criteria' MUST be formatted as an authentic NESA mark-band guideline (e.g. "6 marks: ...\\n4-5 marks: ...\\n2-3 marks: ...\\n1 mark: ...") that explicitly requires 'targetedFocus' for top marks.
 
-FINAL CHECK BEFORE OUTPUTTING: Verify that ALL ${count} questions genuinely test "${focus || activeSubject}". Return ONLY a valid JSON array of ${count} objects.`;
+Return ONLY a valid JSON array of ${count} objects.`;
 
       results = await callGeminiJSON(promptText, qType);
       if (!Array.isArray(results) || !results.length) throw new Error("Gemini returned an empty list.");
@@ -1612,7 +1947,7 @@ FINAL CHECK BEFORE OUTPUTTING: Verify that ALL ${count} questions genuinely test
     for (let i = 0; i < Math.min(count, pairs.length); i++) {
       const c = pairs[i];
       const opts = shuffleArray([c.def, ...shuffleArray(pairs.filter((p) => p.term !== c.term)).slice(0, 3).map((p) => p.def)]);
-      results.push({ targetedFocus: c.term, question: `Which of the following accurately describes "${c.term}"?`, options: opts, correctIndex: opts.indexOf(c.def), explanation: `${c.term}: ${c.def}` });
+      results.push({ syllabusModule: moduleInfo.matched ? moduleInfo.matched.name : "", targetedFocus: c.term, question: `Which of the following accurately describes "${c.term}"?`, options: opts, correctIndex: opts.indexOf(c.def), explanation: `${c.term}: ${c.def}` });
     }
   }
 
@@ -1620,9 +1955,9 @@ FINAL CHECK BEFORE OUTPUTTING: Verify that ALL ${count} questions genuinely test
 
   results.forEach((item, idx) => {
     if (qType === "mcq") {
-      hscQuestions.push({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "mcq", targetedFocus: item.targetedFocus || "", question: item.question, options: Array.isArray(item.options) ? item.options.slice(0, 4) : ["A", "B", "C", "D"], correctIndex: typeof item.correctIndex === "number" ? item.correctIndex : 0, explanation: item.explanation || "" });
+      hscQuestions.push({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "mcq", syllabusModule: item.syllabusModule || "", targetedFocus: item.targetedFocus || "", question: item.question, options: Array.isArray(item.options) ? item.options.slice(0, 4) : ["A", "B", "C", "D"], correctIndex: typeof item.correctIndex === "number" ? item.correctIndex : 0, explanation: item.explanation || "" });
     } else {
-      hscQuestions.unshift({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "short", targetedFocus: item.targetedFocus || "", verb: item.verb || "HSC", marks: item.marks || "6 marks", stimulus: item.stimulus || "", question: item.question, scaffold: item.scaffold || "", criteria: item.criteria || "" });
+      hscQuestions.unshift({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "short", syllabusModule: item.syllabusModule || "", targetedFocus: item.targetedFocus || "", verb: item.verb || "HSC", marks: item.marks || "6 marks", stimulus: item.stimulus || "", question: item.question, scaffold: item.scaffold || "", criteria: item.criteria || "" });
     }
   });
 
@@ -1630,7 +1965,7 @@ FINAL CHECK BEFORE OUTPUTTING: Verify that ALL ${count} questions genuinely test
   hscGeneratorBox.classList.add("hidden");
   openHscSetName = setName; isBlindDrillMode = false; drillMissedOnly = false; missedMcqIds.clear(); activeSubSetFilter = subSetName || "All";
   renderSubjectWorkspace();
-  setBanner(subjectStatusBanner, "success", `Generated ${results.length} NESA-style question(s) in "${escapeHTML(setName)}" (${usedAI ? "Gemini AI" : "Offline"}).`);
+  setBanner(subjectStatusBanner, "success", `Generated ${results.length} NESA-style question(s) in "${escapeHTML(setName)}"${moduleInfo.matched ? ` · ${escapeHTML(moduleInfo.matched.name)}` : ""}.`);
 });
 
 // ===== ESSAY EDITOR =====
