@@ -43,27 +43,27 @@ const NESA_VERB_GUIDES = {
 };
 
 const HSC_SUBJECT_BLUEPRINTS = {
-  economics: `NSW HSC Economics (Section II / III style):
-- Ground questions in realistic Australian or global economic scenarios (RBA cash rate shifts, CPI/inflation data, AUD movements, CAD/BOGS, unemployment vs growth trade-offs, fiscal stance, microeconomic reform, protection/globalisation).
-- When stimulus is enabled, include a compact, realistic data table, economic indicator snapshot, or policy excerpt (e.g., "Year 1 vs Year 2: Inflation 4.1% -> 2.8%, Unemployment 3.7% -> 4.3%, Cash Rate 4.35%").
-- Test explicit economic linkages (transmission mechanism, multiplier effect, Phillips curve, J-curve, terms of trade, policy mix/time lags).`,
+  economics: `NSW HSC Economics (Year 12 Syllabus: The Global Economy, Australia's Place in the Global Economy, Economic Issues, Economic Policies and Management):
+- NESA CASE-STUDY RULE: Always refer to "the Australian economy" or "an economy other than Australia you have studied" — NEVER hardcode a specific foreign country in the question stem unless it is a self-contained stimulus table.
+- When stimulus is enabled, include a compact, realistic data table or indicator snapshot (e.g., CPI/inflation, unemployment, cash rate, AUD/TWI, BOGS/CAD, GDP growth).
+- Test explicit syllabus linkages (transmission mechanism, multiplier effect, Phillips curve, J-curve, terms of trade, policy mix/time lags, microeconomic reform).`,
 
-  legal: `NSW HSC Legal Studies (Crime / Human Rights / Options style):
-- Ground questions in concrete legal scenarios, hypothetical or real media extracts, statutory/common law tensions, or international law dilemmas.
-- Target specific syllabus mechanics (police powers vs rights, bail/remand, sentencing factors, state sovereignty, enforceability, compliance/non-compliance, law reform, effectiveness criteria: resource efficiency, accessibility, enforceability, responsiveness, protection of individual rights, rule of law).
-- Require specific legislation, cases, international instruments, or media examples in the Band 6 marking criteria.`,
+  legal: `NSW HSC Legal Studies (Year 12 Syllabus: Crime, Human Rights, and Options such as World Order, Family, Consumers, Global Environmental Protection):
+- NESA CASE-STUDY RULE: NEVER force a specific niche case or media event in the question stem unless it is a self-contained hypothetical scenario in 'stimulus' or a core syllabus instrument (e.g., UDHR, Bail Act). Phrase questions so students integrate their own legislation, cases, media, and international instruments.
+- Target syllabus mechanics and effectiveness criteria (resource efficiency, accessibility, enforceability, responsiveness, protection of individual rights, rule of law, state sovereignty, compliance/non-compliance, law reform).`,
 
-  english: `NSW HSC English Advanced (Paper 1 Section I / Paper 2 style):
-- When stimulus is enabled, write a genuine, original literary extract (6-12 lines of evocative prose, memoir, speech, or poetry) with deliberate craft (motif, syntax, contrast, tone, imagery, perspective) — NOT a generic 1-sentence summary.
-- Ask tight analytical questions on HOW textual form, structure, and language features shape meaning or represent human experiences / textual conversations.
+  english: `NSW HSC English Advanced (2024 Syllabus — 2027 HSC Focus Areas: Texts and Human Experiences, Textual Conversations, Critical Study of Literature, The Craft of Writing):
+- NESA RULE: Never force a random prescribed text unless specified in the student's focus/notes. Note: Texts and Human Experiences does NOT require a related text. Use "author" and "audience" (not composer/responder).
+- For Paper 1 Section I short answers with stimulus enabled, write a genuine, original literary extract (6-12 lines of prose, poetry, or nonfiction) with deliberate craft (motif, syntax, tone, imagery, perspective) and ask HOW textual form and language features shape meaning.
 - Marking criteria must reward textual analysis (quote + technique + effect + conceptual link), not plot summary.`,
 
-  geography: `NSW HSC Geography (Section II / III style):
-- Ground questions in concrete spatial, ecological, or socio-economic data (climate/biophysical metrics, urban growth rates, land-use tables, fieldwork extracts, ecosystem vulnerability indicators).
-- Test spatial patterns, biophysical and human interactions, ecological sustainability, and evaluation of management strategies at specific scales (local/regional/global).`,
+  geography: `NSW HSC Geography (2022 Syllabus — Year 12 Focus Areas ONLY: Global Sustainability, Rural and Urban Places, Ecosystems and Global Biodiversity + Geographical Inquiry Skills & Tools):
+- STRICT NESA CASE-STUDY RULE: NEVER ask directly about a specific school-chosen case study (e.g., NEVER ask "Assess management of the Great Barrier Reef" or "Explain urban dynamics in Barangaroo") because specific case studies are NOT mandated on the syllabus.
+- ALWAYS use authentic NESA wording: "With reference to ONE ecosystem you have studied...", "With reference to a rural or urban place you have studied...", or "With reference to ONE global economic activity you have studied...".
+- If stimulus is enabled, provide self-contained unseen data (climate/biophysical table, population/urbanisation stats, fieldwork excerpt, or sustainability indicators) that requires geographical interpretation without assuming prior memorised facts about that stimulus place.`,
 
-  maths: `NSW HSC Mathematics Advanced (Section II structured style):
-- Write concrete, solvable mathematical problems with exact functions, equations, intervals, or datasets (calculus/differentiation/integration, curve sketching, trig/log/exp equations, financial maths, probability/distributions).
+  maths: `NSW HSC Mathematics Advanced (Year 12 Syllabus: Graphs & Equations, Applications of Differentiation, Integral Calculus, Financial Mathematics, Probability & Continuous Random Variables, Bivariate Data):
+- Write concrete, solvable mathematical problems with exact functions, equations, intervals, or datasets.
 - For 4+ mark questions, use authentic multi-part NESA structure: (a), (b), (c) where earlier parts scaffold later parts.
 - Put the complete step-by-step worked solution in 'scaffold' and exact mark allocation (e.g., 1 mark for correct derivative, 1 mark for stationary points, etc.) in 'criteria'.`,
 };
@@ -1395,8 +1395,7 @@ function getSubjectBlueprint(subj) {
   if (s.includes("geo")) return HSC_SUBJECT_BLUEPRINTS.geography;
   if (s.includes("math")) return HSC_SUBJECT_BLUEPRINTS.maths;
   return `NSW HSC ${subj} (Section II / III style):
-- Write authentic, syllabus-specific NESA exam questions anchored in concrete scenarios, primary data, or case contexts.
-- Test cause-and-effect, analysis, or evaluation using precise ${subj} syllabus terminology — never vague generalities.`;
+- Write authentic, syllabus-specific NESA exam questions anchored in concrete scenarios, data, or open case-study prompts ("a case study you have studied") — NEVER hardcode non-mandated case studies in the question stem.`;
 }
 
 function parseGeminiJSON(rawText) {
@@ -1407,9 +1406,16 @@ function parseGeminiJSON(rawText) {
   if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
     cleaned = cleaned.slice(firstBracket, lastBracket + 1);
   }
-  cleaned = cleaned.replace(/,\s*([}\]])/g, "$1");
-  const parsed = JSON.parse(cleaned);
-  return Array.isArray(parsed) ? parsed : [];
+  cleaned = cleaned
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/,\s*([}\]])/g, "$1")
+    .replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":');
+  try {
+    const parsed = JSON.parse(cleaned);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    throw new Error(`${e.message} | Raw start: ${cleaned.slice(0, 120)}`);
+  }
 }
 
 async function callGeminiText(promptText, images = []) {
@@ -1474,7 +1480,7 @@ async function callGeminiJSON(promptText, qType) {
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema,
-        temperature: 0.7,
+        temperature: 0.65,
       },
     }),
   });
@@ -1509,18 +1515,23 @@ generateHscBtn.addEventListener("click", async () => {
   if (hasKey) {
     try {
       const blueprint = getSubjectBlueprint(activeSubject);
+
       const focusInstruction = focus
         ? subtleFocus
-          ? `IMPLICIT FOCUS STEERING:
-- The student wants to be tested on: "${focus}".
-- DO NOT copy, quote, or lazily drop "${focus}" into the question stem.
-- Instead, construct a realistic HSC scenario, stimulus, or broader syllabus problem where a Band 6 student MUST independently identify and apply "${focus}" to score full marks. Include "${focus}" explicitly in 'scaffold' and 'criteria'.`
-          : `EXPLICIT SYLLABUS FOCUS: Anchor every question specifically in "${focus}".`
+          ? `MANDATORY TARGET POINTS (MUST ALL BE TESTED — HIGHEST PRIORITY):
+The student specifically requested questions assessing: "${focus}".
+HOW TO WRITE THEM:
+- EVERY single question MUST directly test one or more of these exact target points so that a student CANNOT score full marks without applying them.
+- Distribute the points across the ${count} question(s) so nothing in "${focus}" is skipped.
+- Frame each question using authentic NESA exam phrasing and syllabus concepts (or an unseen stimulus scenario) rather than awkwardly copy-pasting the student's raw text verbatim into the question stem.
+- Explicitly name the targeted point(s) in 'scaffold' and 'criteria' so the student sees how they are rewarded.`
+          : `MANDATORY EXPLICIT FOCUS (HIGHEST PRIORITY):
+Every question MUST directly and explicitly test: "${focus}". Distribute all listed points across the ${count} question(s) so every point is covered.`
         : `Cover distinct, high-yield Year 12 NSW HSC ${activeSubject} syllabus dot-points.`;
 
       const notesInstruction = contextNotes
-        ? `SOURCE NOTES (extract concrete concepts, stats, cases, quotes, or mechanisms from these notes and build exam-style APPLICATION questions — do not ask lazy "define X" questions):\n${contextNotes.slice(0, 16000)}`
-        : `Draw directly from the official NSW NESA Stage 6 Year 12 ${activeSubject} syllabus.`;
+        ? `STUDENT NOTES (use these concepts and syllabus points to build authentic NESA exam questions; do NOT hardcode a student's personal case study into the question stem unless it is a general syllabus concept—instead use NESA's "one [ecosystem/place/economy/case] you have studied" phrasing):\n${contextNotes.slice(0, 16000)}`
+        : `Draw strictly from the official NSW NESA Stage 6 Year 12 ${activeSubject} syllabus.`;
 
       const promptText = qType === "mcq"
         ? `You are a senior NSW NESA HSC exam committee writer for ${activeSubject}.
@@ -1529,42 +1540,33 @@ ${blueprint}
 Create exactly ${count} genuine HSC-standard Multiple Choice Questions (${difficulty}).
 RULES:
 - Every question must test application, stimulus interpretation, or syllabus distinction — NO trivial definition recall.
-- All 4 options must be plausible, similar in length, and free of obvious throwaway distractors.
-${focus ? `- Topic Focus: ${focus}` : ""}
+- NEVER test memorised trivia about a non-mandated school case study (e.g., Great Barrier Reef) unless all needed facts are provided in the question text.
+- All 4 options must be plausible, similar in length, and free of throwaway distractors.
+${focus ? `- MANDATORY FOCUS (every MCQ must test these points): ${focus}` : ""}
 ${notesInstruction}
 
-Return ONLY a valid JSON array of ${count} objects with exact keys:
-- "question": string (include any short data/scenario directly in the question)
-- "options": array of exactly 4 strings (do not prefix with A/B/C/D)
-- "correctIndex": integer 0-3
-- "explanation": string (explain why the right option is correct AND why the strongest distractor is wrong)`
+Return ONLY a valid JSON array of ${count} objects.`
         : `You are a senior NSW NESA HSC exam committee writer and Band 6 senior marker for ${activeSubject}.
 ${blueprint}
 
-Create exactly ${count} authentic, high-rigour NSW HSC exam questions that could appear verbatim in a real NESA HSC or top selective trial paper.
+Create exactly ${count} authentic NSW HSC exam questions that could appear verbatim in a real NESA HSC paper.
 
 SPECIFICATIONS:
-- Mark Allocation: ${markRange} (assign an exact integer mark value to each question, e.g., "4 marks", "6 marks", "8 marks")
-- NESA Directive Verb: ${verb} (the question MUST begin with or clearly centre on the directive verb)
+- Mark Allocation: ${markRange} (assign an exact integer mark value per question, e.g., "4 marks", "6 marks", "8 marks")
+- NESA Directive Verb: ${verb} (each question MUST begin with or clearly centre on the directive verb)
 - Standard: ${difficulty}
-- Stimulus: ${wantStimulus ? "Provide a rich, realistic, concrete stimulus in 'stimulus' (e.g., data table, economic/geographic stats, legal case/media snippet, or literary extract) that the question directly requires the student to reference." : "Leave 'stimulus' as an empty string."}
+- Stimulus: ${wantStimulus ? "Provide a realistic, self-contained unseen stimulus in 'stimulus' (data table, stats, scenario, or extract) that the question directly requires the student to reference." : "Leave 'stimulus' as an empty string."}
 ${focusInstruction}
 ${notesInstruction}
 
-STRICT ANTI-SLOP RULES (CRITICAL):
-1. BANNED generic phrasing: NEVER write vague templates like "key mechanisms", "key responses", "broader implications", "contemporary developments", or "discuss the effectiveness of concepts".
-2. Every question MUST be sharp, specific, and anchored to a concrete syllabus mechanism, relationship, scenario, or stimulus detail.
-3. No two questions in the set may test the exact same angle.
-4. 'scaffold' MUST be a concrete Band 6 response plan with specific syllabus terms, analytical links, and exact evidence/data/steps (NOT generic "1. Write a thesis, 2. Give an example").
-5. 'criteria' MUST be formatted like an authentic NESA marking guideline broken into mark bands (e.g., "6 marks: ...\\n4-5 marks: ...\\n2-3 marks: ...\\n1 mark: ...") specifying exactly what distinguishes Band 6 from Band 4-5.
+STRICT NESA EXAM RULES (CRITICAL):
+1. NO NON-SYLLABUS CASE STUDIES IN STEMS: Never ask directly about a specific school-chosen case study (e.g., Great Barrier Reef, Barangaroo, a specific film/case not mandated by NESA). Always use NESA's open wording ("ONE ecosystem you have studied", "a rural or urban place you have studied", "an economy other than Australia you have studied") so any NSW student can apply their own case study.
+2. BANNED GENERIC SLOP: Never write vague filler like "key mechanisms", "key responses", "broader implications", or "contemporary developments".
+3. Every question MUST be directly aligned to the MANDATORY TARGET POINTS above (if provided) and test a distinct angle.
+4. 'scaffold' MUST be a concrete Band 6 response plan with exact syllabus terminology, analytical links, and where to integrate the student's own case study/evidence.
+5. 'criteria' MUST be formatted as an authentic NESA mark-band guideline (e.g., "6 marks: ...\\n4-5 marks: ...\\n2-3 marks: ...\\n1 mark: ...").
 
-Return ONLY a valid JSON array of ${count} objects with exact keys:
-- "verb": string (single NESA directive verb)
-- "marks": string (e.g. "6 marks")
-- "stimulus": string (concrete stimulus or "")
-- "question": string (authentic HSC exam question)
-- "scaffold": string (detailed Band 6 plan / worked steps)
-- "criteria": string (mark-band NESA marking guidelines)`;
+Return ONLY a valid JSON array of ${count} objects.`;
 
       results = await callGeminiJSON(promptText, qType);
       if (!Array.isArray(results) || !results.length) throw new Error("Gemini returned an empty list.");
