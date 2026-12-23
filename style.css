@@ -614,3 +614,42 @@ textarea { width: 100%; resize: vertical; line-height: 1.65; }
   .kpi-cell:last-child { border-bottom: none; }
   .chk-lbl { margin-left: 0; }
 }
+
+/* ===== AUTH MODAL & SYNC INDICATOR ===== */
+input[type="email"] {
+  background: var(--surface-deep);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+  color: var(--text);
+  outline: none;
+}
+input[type="email"]:focus { border-color: var(--border-strong); }
+
+.auth-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.auth-or::before, .auth-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.sync-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  margin-right: 6px;
+  vertical-align: middle;
+}
