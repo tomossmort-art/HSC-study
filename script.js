@@ -1402,11 +1402,13 @@ function getSubjectBlueprint(subj) {
 function parseGeminiJSON(rawText) {
   let cleaned = String(rawText || "").trim();
   cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  let parsed = JSON.parse(cleaned);
-  if (parsed && !Array.isArray(parsed)) {
-    const arrProp = Object.values(parsed).find((v) => Array.isArray(v));
-    if (arrProp) parsed = arrProp;
+  const firstBracket = cleaned.indexOf("[");
+  const lastBracket = cleaned.lastIndexOf("]");
+  if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
+    cleaned = cleaned.slice(firstBracket, lastBracket + 1);
   }
+  cleaned = cleaned.replace(/,\s*([}\]])/g, "$1");
+  const parsed = JSON.parse(cleaned);
   return Array.isArray(parsed) ? parsed : [];
 }
 
@@ -1428,16 +1430,52 @@ async function callGeminiText(promptText, images = []) {
   return (await res.json()).candidates?.[0]?.content?.parts?.[0]?.text || "";
 }
 
-async function callGeminiJSON(promptText) {
+async function callGeminiJSON(promptText, qType) {
   const key = localStorage.getItem(API_KEY_STORAGE);
   if (!key) throw new Error("NO_KEY");
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getApiModel())}:generateContent?key=${encodeURIComponent(key)}`;
+
+  const responseSchema =
+    qType === "mcq"
+      ? {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              question: { type: "STRING" },
+              options: { type: "ARRAY", items: { type: "STRING" } },
+              correctIndex: { type: "INTEGER" },
+              explanation: { type: "STRING" },
+            },
+            required: ["question", "options", "correctIndex", "explanation"],
+          },
+        }
+      : {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              verb: { type: "STRING" },
+              marks: { type: "STRING" },
+              stimulus: { type: "STRING" },
+              question: { type: "STRING" },
+              scaffold: { type: "STRING" },
+              criteria: { type: "STRING" },
+            },
+            required: ["verb", "marks", "stimulus", "question", "scaffold", "criteria"],
+          },
+        };
+
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       contents: [{ parts: [{ text: promptText }] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema,
+        temperature: 0.7,
+      },
     }),
   });
   if (!res.ok) {
@@ -1528,7 +1566,7 @@ Return ONLY a valid JSON array of ${count} objects with exact keys:
 - "scaffold": string (detailed Band 6 plan / worked steps)
 - "criteria": string (mark-band NESA marking guidelines)`;
 
-      results = await callGeminiJSON(promptText);
+      results = await callGeminiJSON(promptText, qType);
       if (!Array.isArray(results) || !results.length) throw new Error("Gemini returned an empty list.");
       usedAI = true;
     } catch (err) {
