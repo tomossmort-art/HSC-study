@@ -22,6 +22,7 @@
         <button id="navHomeBtn" class="nav-link active">Subjects</button>
         <button id="navTrackerBtn" class="nav-link">Tracker</button>
         <button id="navSettingsBtn" class="nav-link">Settings</button>
+        <button id="navAuthBtn" class="nav-link">Sign In</button>
         <button id="navAddSubjectBtn" class="btn primary btn-sm">+ Subject</button>
       </nav>
     </header>
@@ -488,7 +489,49 @@
       <div id="settingsStatus" class="status-msg"></div>
     </div>
   </div>
+<!-- ACCOUNT & CLOUD SYNC MODAL -->
+  <div id="authModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="section-head" style="margin-bottom:14px;">
+        <h2 class="serif-h3">Account &amp; Cloud Sync</h2>
+        <button id="closeAuthBtn" class="btn ghost btn-sm">Close</button>
+      </div>
 
-  <script src="script.js?v=9"></script>
+      <!-- LOGGED OUT VIEW -->
+      <div id="authLoggedOutView">
+        <p class="hint">Sign in to sync your essays, practice sets, spaced repetition history, and API settings across all devices.</p>
+        <button id="googleSignInBtn" class="btn primary" style="width:100%; margin-bottom:14px;">Continue with Google</button>
+        <div class="auth-or"><span>or email</span></div>
+        <div class="field" style="margin-bottom:10px;">
+          <label for="authEmailInput">Email</label>
+          <input type="email" id="authEmailInput" placeholder="you@example.com" />
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label for="authPasswordInput">Password</label>
+          <input type="password" id="authPasswordInput" placeholder="At least 6 characters" />
+        </div>
+        <div class="btn-group">
+          <button id="emailSignInBtn" class="btn secondary btn-sm" style="flex:1;">Sign In</button>
+          <button id="emailSignUpBtn" class="btn ghost btn-sm" style="flex:1;">Create Account</button>
+        </div>
+      </div>
+
+      <!-- LOGGED IN VIEW -->
+      <div id="authLoggedInView" class="hidden">
+        <div class="detail-box" style="margin-bottom:14px;">
+          <div style="font-weight:500; color:var(--text);" id="authUserEmail">Signed in</div>
+          <div class="mono-muted" id="authSyncStatus" style="margin-top:4px;">Cloud sync active</div>
+        </div>
+        <div class="btn-group">
+          <button id="forceSyncBtn" class="btn secondary btn-sm">Sync Now</button>
+          <button id="signOutBtn" class="btn danger-ghost btn-sm" style="margin-left:auto;">Sign Out</button>
+        </div>
+      </div>
+
+      <div id="authStatusMsg" class="status-msg"></div>
+    </div>
+  </div>
+  
+  <script type="module" src="script.js?v=10"></script>
 </body>
 </html>
