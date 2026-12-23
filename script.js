@@ -43,29 +43,29 @@ const NESA_VERB_GUIDES = {
 };
 
 const HSC_SUBJECT_BLUEPRINTS = {
-  economics: `NSW HSC Economics (Year 12 Syllabus: The Global Economy, Australia's Place in the Global Economy, Economic Issues, Economic Policies and Management):
-- NESA CASE-STUDY RULE: Always refer to "the Australian economy" or "an economy other than Australia you have studied" — NEVER hardcode a specific foreign country in the question stem unless it is a self-contained stimulus table.
-- When stimulus is enabled, include a compact, realistic data table or indicator snapshot (e.g., CPI/inflation, unemployment, cash rate, AUD/TWI, BOGS/CAD, GDP growth).
-- Test explicit syllabus linkages (transmission mechanism, multiplier effect, Phillips curve, J-curve, terms of trade, policy mix/time lags, microeconomic reform).`,
+  economics: `NSW HSC Economics formatting rules (apply ONLY to the student's target focus):
+- Refer to "the Australian economy" or "an economy other than Australia you have studied" — NEVER hardcode a specific foreign country unless it is a self-contained stimulus table.
+- If stimulus is enabled, include a compact, realistic data table or indicator snapshot directly tied to the target focus.
+- Require explicit cause-and-effect economic linkages in the scaffold and criteria.`,
 
-  legal: `NSW HSC Legal Studies (Year 12 Syllabus: Crime, Human Rights, and Options such as World Order, Family, Consumers, Global Environmental Protection):
-- NESA CASE-STUDY RULE: NEVER force a specific niche case or media event in the question stem unless it is a self-contained hypothetical scenario in 'stimulus' or a core syllabus instrument (e.g., UDHR, Bail Act). Phrase questions so students integrate their own legislation, cases, media, and international instruments.
-- Target syllabus mechanics and effectiveness criteria (resource efficiency, accessibility, enforceability, responsiveness, protection of individual rights, rule of law, state sovereignty, compliance/non-compliance, law reform).`,
+  legal: `NSW HSC Legal Studies formatting rules (apply ONLY to the student's target focus):
+- NEVER force a niche school-chosen case or media event in the question stem unless it is a self-contained hypothetical in 'stimulus' or a core syllabus instrument. Phrase questions so students integrate their own legislation, cases, media, and international instruments.
+- Reward legal effectiveness criteria (enforceability, responsiveness, resource efficiency, accessibility, protection of individual rights, rule of law) where relevant to the target focus.`,
 
-  english: `NSW HSC English Advanced (2024 Syllabus — 2027 HSC Focus Areas: Texts and Human Experiences, Textual Conversations, Critical Study of Literature, The Craft of Writing):
-- NESA RULE: Never force a random prescribed text unless specified in the student's focus/notes. Note: Texts and Human Experiences does NOT require a related text. Use "author" and "audience" (not composer/responder).
-- For Paper 1 Section I short answers with stimulus enabled, write a genuine, original literary extract (6-12 lines of prose, poetry, or nonfiction) with deliberate craft (motif, syntax, tone, imagery, perspective) and ask HOW textual form and language features shape meaning.
-- Marking criteria must reward textual analysis (quote + technique + effect + conceptual link), not plot summary.`,
+  english: `NSW HSC English Advanced (2024 Syllabus / 2027 HSC) formatting rules (apply ONLY to the student's target focus):
+- Never force a random prescribed text unless named in the student's focus/notes. Use "author" and "audience" (not composer/responder). Note: Texts and Human Experiences does not require a related text.
+- If stimulus is enabled, write a genuine, original literary extract (6-12 lines of prose, poetry, or nonfiction) with deliberate craft directly aligned to the target focus.
+- Reward textual analysis (quote + technique + effect + conceptual link), not plot summary.`,
 
-  geography: `NSW HSC Geography (2022 Syllabus — Year 12 Focus Areas ONLY: Global Sustainability, Rural and Urban Places, Ecosystems and Global Biodiversity + Geographical Inquiry Skills & Tools):
-- STRICT NESA CASE-STUDY RULE: NEVER ask directly about a specific school-chosen case study (e.g., NEVER ask "Assess management of the Great Barrier Reef" or "Explain urban dynamics in Barangaroo") because specific case studies are NOT mandated on the syllabus.
-- ALWAYS use authentic NESA wording: "With reference to ONE ecosystem you have studied...", "With reference to a rural or urban place you have studied...", or "With reference to ONE global economic activity you have studied...".
-- If stimulus is enabled, provide self-contained unseen data (climate/biophysical table, population/urbanisation stats, fieldwork excerpt, or sustainability indicators) that requires geographical interpretation without assuming prior memorised facts about that stimulus place.`,
+  geography: `NSW HSC Geography (2022 Syllabus) formatting rules (apply ONLY to the student's target focus):
+- STRICT NESA CASE-STUDY RULE: NEVER ask directly about a specific school-chosen case study (e.g. Great Barrier Reef, Barangaroo) because specific case studies are NOT mandated on the syllabus.
+- ALWAYS use authentic NESA open wording: "With reference to ONE ecosystem you have studied...", "With reference to a rural or urban place you have studied...", or "With reference to ONE global economic activity you have studied...".
+- If stimulus is enabled, provide self-contained unseen data (climate/biophysical table, population/urbanisation stats, fieldwork excerpt, or sustainability indicators) tied directly to the target focus.`,
 
-  maths: `NSW HSC Mathematics Advanced (Year 12 Syllabus: Graphs & Equations, Applications of Differentiation, Integral Calculus, Financial Mathematics, Probability & Continuous Random Variables, Bivariate Data):
-- Write concrete, solvable mathematical problems with exact functions, equations, intervals, or datasets.
-- For 4+ mark questions, use authentic multi-part NESA structure: (a), (b), (c) where earlier parts scaffold later parts.
-- Put the complete step-by-step worked solution in 'scaffold' and exact mark allocation (e.g., 1 mark for correct derivative, 1 mark for stationary points, etc.) in 'criteria'.`,
+  maths: `NSW HSC Mathematics Advanced formatting rules (apply ONLY to the student's target focus):
+- Write concrete, solvable mathematical problems with exact functions, equations, intervals, or datasets directly testing the target focus.
+- For 4+ mark questions, use authentic multi-part NESA structure: (a), (b), (c).
+- Put the full worked solution in 'scaffold' and exact mark-by-mark allocation in 'criteria'.`,
 };
 
 let subjects = safeLoad(SUBJECTS_KEY, [...DEFAULT_SUBJECTS]);
@@ -1216,7 +1216,7 @@ function renderActiveHscSet(setName) {
         </div>
       </div>
       <div class="detail-box ai-box ai-fb hidden"></div>
-      ${q.scaffold ? `<div class="detail-box scaffold hidden"><strong>Band 6 Plan${isBlindDrillMode ? ` (${escapeHTML(q.set)})` : ""}:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
+      ${q.scaffold ? `<div class="detail-box scaffold hidden">${q.targetedFocus ? `<strong>Targeted Focus:</strong> ${escapeHTML(q.targetedFocus)}\n\n` : ""}<strong>Band 6 Plan${isBlindDrillMode ? ` (${escapeHTML(q.set)})` : ""}:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
       <div class="detail-box crit hidden"><strong>Marking Criteria:</strong>\n${escapeHTML(q.criteria)}</div>
     `;
 
@@ -1302,7 +1302,7 @@ function renderActiveHscSet(setName) {
       }
       hintBox.textContent = "Finding the smallest nudge...";
       try {
-        const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\nStudent's reasoning so far: "${thinkBox.value.trim() || "None yet"}"\nGive ONLY a 1-2 sentence hint that unblocks their next reasoning step WITHOUT giving away the answer.`;
+        const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\n${q.targetedFocus ? `Target syllabus concept being assessed: ${q.targetedFocus}\n` : ""}Student's reasoning so far: "${thinkBox.value.trim() || "None yet"}"\nGive ONLY a 1-2 sentence hint that unblocks their next reasoning step WITHOUT giving away the answer.`;
         hintBox.textContent = await callGeminiText(prompt);
       } catch (err) {
         hintBox.textContent = "Could not reach Gemini API.";
@@ -1331,7 +1331,7 @@ function renderActiveHscSet(setName) {
       try {
         const promptText = `You are a strict NSW HSC marker for ${activeSubject}.
 ${q.stimulus ? `Stimulus: ${q.stimulus}\n` : ""}Question (${q.marks}): ${q.question}
-Marking Criteria: ${q.criteria}
+${q.targetedFocus ? `Target Concept Assessed: ${q.targetedFocus}\n` : ""}Marking Criteria: ${q.criteria}
 Student Rough Thinking: ${thinkBox.value.trim() || "N/A"}
 ${ans ? `Typed Response:\n${ans}\n` : ""}${hasPhotos ? `The student attached ${uploadedPhotos.length} photo(s) of their handwritten response. Read the handwriting carefully and mark it.` : ""}
 
@@ -1386,7 +1386,7 @@ genContextFile.addEventListener("change", async (e) => {
   e.target.value = "";
 });
 
-// ===== GEMINI API & NESA HSC GENERATOR =====
+// ===== GEMINI API (WITH 503 AUTO-RETRY) & FOCUS-LOCKED HSC GENERATOR =====
 function getSubjectBlueprint(subj) {
   const s = (subj || "").toLowerCase();
   if (s.includes("econ")) return HSC_SUBJECT_BLUEPRINTS.economics;
@@ -1394,7 +1394,7 @@ function getSubjectBlueprint(subj) {
   if (s.includes("eng")) return HSC_SUBJECT_BLUEPRINTS.english;
   if (s.includes("geo")) return HSC_SUBJECT_BLUEPRINTS.geography;
   if (s.includes("math")) return HSC_SUBJECT_BLUEPRINTS.maths;
-  return `NSW HSC ${subj} (Section II / III style):
+  return `NSW HSC ${subj} formatting rules (apply ONLY to the student's target focus):
 - Write authentic, syllabus-specific NESA exam questions anchored in concrete scenarios, data, or open case-study prompts ("a case study you have studied") — NEVER hardcode non-mandated case studies in the question stem.`;
 }
 
@@ -1418,6 +1418,17 @@ function parseGeminiJSON(rawText) {
   }
 }
 
+async function fetchWithRetry(url, options, maxRetries = 2) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const res = await fetch(url, options);
+    if ((res.status === 503 || res.status === 429) && attempt < maxRetries) {
+      await new Promise((r) => setTimeout(r, (attempt + 1) * 1800));
+      continue;
+    }
+    return res;
+  }
+}
+
 async function callGeminiText(promptText, images = []) {
   const key = localStorage.getItem(API_KEY_STORAGE);
   if (!key) throw new Error("NO_KEY");
@@ -1428,7 +1439,11 @@ async function callGeminiText(promptText, images = []) {
       if (img && img.data) parts.push({ inlineData: { mimeType: img.mimeType || "image/jpeg", data: img.data } });
     });
   }
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts }] }) });
+  const res = await fetchWithRetry(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts }] }),
+  });
   if (!res.ok) {
     const errBody = await res.text().catch(() => "");
     throw new Error(`API ${res.status}${errBody ? `: ${errBody.slice(0, 120)}` : ""}`);
@@ -1448,12 +1463,13 @@ async function callGeminiJSON(promptText, qType) {
           items: {
             type: "OBJECT",
             properties: {
+              targetedFocus: { type: "STRING" },
               question: { type: "STRING" },
               options: { type: "ARRAY", items: { type: "STRING" } },
               correctIndex: { type: "INTEGER" },
               explanation: { type: "STRING" },
             },
-            required: ["question", "options", "correctIndex", "explanation"],
+            required: ["targetedFocus", "question", "options", "correctIndex", "explanation"],
           },
         }
       : {
@@ -1461,6 +1477,7 @@ async function callGeminiJSON(promptText, qType) {
           items: {
             type: "OBJECT",
             properties: {
+              targetedFocus: { type: "STRING" },
               verb: { type: "STRING" },
               marks: { type: "STRING" },
               stimulus: { type: "STRING" },
@@ -1468,11 +1485,11 @@ async function callGeminiJSON(promptText, qType) {
               scaffold: { type: "STRING" },
               criteria: { type: "STRING" },
             },
-            required: ["verb", "marks", "stimulus", "question", "scaffold", "criteria"],
+            required: ["targetedFocus", "verb", "marks", "stimulus", "question", "scaffold", "criteria"],
           },
         };
 
-  const res = await fetch(url, {
+  const res = await fetchWithRetry(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -1480,7 +1497,7 @@ async function callGeminiJSON(promptText, qType) {
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema,
-        temperature: 0.65,
+        temperature: 0.55,
       },
     }),
   });
@@ -1516,57 +1533,63 @@ generateHscBtn.addEventListener("click", async () => {
     try {
       const blueprint = getSubjectBlueprint(activeSubject);
 
-      const focusInstruction = focus
-        ? subtleFocus
-          ? `MANDATORY TARGET POINTS (MUST ALL BE TESTED — HIGHEST PRIORITY):
-The student specifically requested questions assessing: "${focus}".
-HOW TO WRITE THEM:
-- EVERY single question MUST directly test one or more of these exact target points so that a student CANNOT score full marks without applying them.
-- Distribute the points across the ${count} question(s) so nothing in "${focus}" is skipped.
-- Frame each question using authentic NESA exam phrasing and syllabus concepts (or an unseen stimulus scenario) rather than awkwardly copy-pasting the student's raw text verbatim into the question stem.
-- Explicitly name the targeted point(s) in 'scaffold' and 'criteria' so the student sees how they are rewarded.`
-          : `MANDATORY EXPLICIT FOCUS (HIGHEST PRIORITY):
-Every question MUST directly and explicitly test: "${focus}". Distribute all listed points across the ${count} question(s) so every point is covered.`
-        : `Cover distinct, high-yield Year 12 NSW HSC ${activeSubject} syllabus dot-points.`;
+      const primaryFocusBlock = focus
+        ? `=== #1 MANDATORY TOPIC CONSTRAINT (OVERRIDES EVERYTHING ELSE) ===
+The student requested questions SPECIFICALLY assessing:
+"${focus}"
+
+NON-NEGOTIABLE RULES:
+1. EVERY SINGLE ONE of the ${count} questions MUST directly assess "${focus}" (if multiple points are listed, spread all of them across the ${count} questions).
+2. ZERO OFF-TOPIC QUESTIONS: Do NOT generate questions on any other syllabus topic outside "${focus}".
+3. In each JSON object, fill "targetedFocus" FIRST with the exact concept from "${focus}" that the question is assessing.
+4. ${
+            subtleFocus
+              ? `IMPLICIT EXAM FRAMING: Frame each question as a realistic NESA scenario, stimulus problem, or broader syllabus inquiry where a Band 6 student MUST apply "${focus}" in their answer to earn full marks — instead of lazily asking "Define [focus]" or awkwardly copy-pasting the student's raw wording.`
+              : `EXPLICIT EXAM FRAMING: Directly name and test "${focus}" in the question stem.`
+          }`
+        : `Cover distinct, high-yield Year 12 NSW HSC ${activeSubject} syllabus dot-points. Put the specific syllabus dot-point in "targetedFocus".`;
 
       const notesInstruction = contextNotes
-        ? `STUDENT NOTES (use these concepts and syllabus points to build authentic NESA exam questions; do NOT hardcode a student's personal case study into the question stem unless it is a general syllabus concept—instead use NESA's "one [ecosystem/place/economy/case] you have studied" phrasing):\n${contextNotes.slice(0, 16000)}`
-        : `Draw strictly from the official NSW NESA Stage 6 Year 12 ${activeSubject} syllabus.`;
+        ? `STUDENT NOTES (use these details ONLY to enrich the questions on "${focus || activeSubject}"; use NESA open wording like "one ecosystem/place/economy you have studied" instead of hardcoding personal case studies into the stem):\n${contextNotes.slice(0, 14000)}`
+        : `Align strictly to the official NSW NESA Stage 6 Year 12 ${activeSubject} syllabus.`;
 
       const promptText = qType === "mcq"
         ? `You are a senior NSW NESA HSC exam committee writer for ${activeSubject}.
+
+${primaryFocusBlock}
+
 ${blueprint}
 
-Create exactly ${count} genuine HSC-standard Multiple Choice Questions (${difficulty}).
-RULES:
-- Every question must test application, stimulus interpretation, or syllabus distinction — NO trivial definition recall.
-- NEVER test memorised trivia about a non-mandated school case study (e.g., Great Barrier Reef) unless all needed facts are provided in the question text.
-- All 4 options must be plausible, similar in length, and free of throwaway distractors.
-${focus ? `- MANDATORY FOCUS (every MCQ must test these points): ${focus}` : ""}
 ${notesInstruction}
+
+Create exactly ${count} genuine HSC-standard Multiple Choice Questions (${difficulty}).
+- Every question MUST test "${focus || activeSubject}" through application, stimulus interpretation, or syllabus distinction.
+- NEVER test memorised trivia about a non-mandated school case study unless all facts are given in the question.
+- All 4 options must be plausible and similar in length (no A/B/C/D prefixes).
 
 Return ONLY a valid JSON array of ${count} objects.`
         : `You are a senior NSW NESA HSC exam committee writer and Band 6 senior marker for ${activeSubject}.
+
+${primaryFocusBlock}
+
 ${blueprint}
 
-Create exactly ${count} authentic NSW HSC exam questions that could appear verbatim in a real NESA HSC paper.
-
-SPECIFICATIONS:
-- Mark Allocation: ${markRange} (assign an exact integer mark value per question, e.g., "4 marks", "6 marks", "8 marks")
-- NESA Directive Verb: ${verb} (each question MUST begin with or clearly centre on the directive verb)
-- Standard: ${difficulty}
-- Stimulus: ${wantStimulus ? "Provide a realistic, self-contained unseen stimulus in 'stimulus' (data table, stats, scenario, or extract) that the question directly requires the student to reference." : "Leave 'stimulus' as an empty string."}
-${focusInstruction}
 ${notesInstruction}
 
-STRICT NESA EXAM RULES (CRITICAL):
-1. NO NON-SYLLABUS CASE STUDIES IN STEMS: Never ask directly about a specific school-chosen case study (e.g., Great Barrier Reef, Barangaroo, a specific film/case not mandated by NESA). Always use NESA's open wording ("ONE ecosystem you have studied", "a rural or urban place you have studied", "an economy other than Australia you have studied") so any NSW student can apply their own case study.
-2. BANNED GENERIC SLOP: Never write vague filler like "key mechanisms", "key responses", "broader implications", or "contemporary developments".
-3. Every question MUST be directly aligned to the MANDATORY TARGET POINTS above (if provided) and test a distinct angle.
-4. 'scaffold' MUST be a concrete Band 6 response plan with exact syllabus terminology, analytical links, and where to integrate the student's own case study/evidence.
-5. 'criteria' MUST be formatted as an authentic NESA mark-band guideline (e.g., "6 marks: ...\\n4-5 marks: ...\\n2-3 marks: ...\\n1 mark: ...").
+SPECIFICATIONS:
+- Create exactly ${count} authentic NSW HSC exam questions.
+- Marks: ${markRange} (assign an exact integer mark per question, e.g. "6 marks")
+- NESA Directive Verb: ${verb} (each question MUST begin with or clearly centre on the directive verb)
+- Standard: ${difficulty}
+- Stimulus: ${wantStimulus ? "Provide a realistic, self-contained unseen stimulus in 'stimulus' directly tied to the targetedFocus." : "Leave 'stimulus' as an empty string."}
 
-Return ONLY a valid JSON array of ${count} objects.`;
+STRICT QUALITY RULES:
+1. NO NON-SYLLABUS CASE STUDIES IN STEMS (e.g. never ask directly about the Great Barrier Reef, Barangaroo, etc.). Always use NESA's open wording ("ONE ecosystem you have studied", "a rural or urban place you have studied", "an economy other than Australia you have studied").
+2. BANNED GENERIC SLOP: Never write vague filler like "key mechanisms", "key responses", "broader implications", or "contemporary developments".
+3. 'scaffold' MUST be a concrete Band 6 response plan explaining exactly how to apply the 'targetedFocus' concept with syllabus terminology and where to integrate the student's own case study.
+4. 'criteria' MUST be formatted as an authentic NESA mark-band guideline (e.g. "6 marks: ...\\n4-5 marks: ...\\n2-3 marks: ...\\n1 mark: ...") that explicitly requires the 'targetedFocus' concept for top marks.
+
+FINAL CHECK BEFORE OUTPUTTING: Verify that ALL ${count} questions genuinely test "${focus || activeSubject}". Return ONLY a valid JSON array of ${count} objects.`;
 
       results = await callGeminiJSON(promptText, qType);
       if (!Array.isArray(results) || !results.length) throw new Error("Gemini returned an empty list.");
@@ -1589,7 +1612,7 @@ Return ONLY a valid JSON array of ${count} objects.`;
     for (let i = 0; i < Math.min(count, pairs.length); i++) {
       const c = pairs[i];
       const opts = shuffleArray([c.def, ...shuffleArray(pairs.filter((p) => p.term !== c.term)).slice(0, 3).map((p) => p.def)]);
-      results.push({ question: `Which of the following accurately describes "${c.term}"?`, options: opts, correctIndex: opts.indexOf(c.def), explanation: `${c.term}: ${c.def}` });
+      results.push({ targetedFocus: c.term, question: `Which of the following accurately describes "${c.term}"?`, options: opts, correctIndex: opts.indexOf(c.def), explanation: `${c.term}: ${c.def}` });
     }
   }
 
@@ -1597,9 +1620,9 @@ Return ONLY a valid JSON array of ${count} objects.`;
 
   results.forEach((item, idx) => {
     if (qType === "mcq") {
-      hscQuestions.push({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "mcq", question: item.question, options: Array.isArray(item.options) ? item.options.slice(0, 4) : ["A", "B", "C", "D"], correctIndex: typeof item.correctIndex === "number" ? item.correctIndex : 0, explanation: item.explanation || "" });
+      hscQuestions.push({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "mcq", targetedFocus: item.targetedFocus || "", question: item.question, options: Array.isArray(item.options) ? item.options.slice(0, 4) : ["A", "B", "C", "D"], correctIndex: typeof item.correctIndex === "number" ? item.correctIndex : 0, explanation: item.explanation || "" });
     } else {
-      hscQuestions.unshift({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "short", verb: item.verb || "HSC", marks: item.marks || "6 marks", stimulus: item.stimulus || "", question: item.question, scaffold: item.scaffold || "", criteria: item.criteria || "" });
+      hscQuestions.unshift({ id: `${Date.now()}_${idx}`, subject: activeSubject, set: setName, subSet: subSetName, type: "short", targetedFocus: item.targetedFocus || "", verb: item.verb || "HSC", marks: item.marks || "6 marks", stimulus: item.stimulus || "", question: item.question, scaffold: item.scaffold || "", criteria: item.criteria || "" });
     }
   });
 
