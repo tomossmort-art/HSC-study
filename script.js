@@ -22,7 +22,7 @@ const HSC_KEY = "essay_memoriser_hsc_v1";
 const HISTORY_KEY = "essay_memoriser_history_v1";
 const API_KEY_STORAGE = "essay_memoriser_gemini_key";
 const API_MODEL_STORAGE = "essay_memoriser_gemini_model";
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 const DEFAULT_SUBJECTS = [
   "English Advanced",
@@ -750,7 +750,7 @@ deleteSubjectBtn.addEventListener("click", () => { if (activeSubject) deleteSubj
 // ===== SETTINGS & BACKUP =====
 function getApiModel() {
   const saved = localStorage.getItem(API_MODEL_STORAGE);
-  if (!saved || saved === "gemini-3.5-flash-lite") return DEFAULT_MODEL;
+  if (!saved || saved === "gemini-2.5-flash") return DEFAULT_MODEL;
   return saved;
 }
 
