@@ -1,3 +1,44 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+// ===== FIREBASE INIT =====
+const firebaseConfig = {
+  apiKey: "AIzaSyB4xz09YGbnuzKYd4uDOUWBhIQKCk3-5rM",
+  authDomain: "hsc-67c4b.firebaseapp.com",
+  projectId: "hsc-67c4b",
+  storageBucket: "hsc-67c4b.firebasestorage.app",
+  messagingSenderId: "456074295623",
+  appId: "1:456074295623:web:500045aacb8e20c7387462",
+  measurementId: "G-CD37DY4XFL",
+};
+
+let auth = null;
+let db = null;
+let currentUser = null;
+let cloudSyncTimer = null;
+
+try {
+  const fbApp = initializeApp(firebaseConfig);
+  auth = getAuth(fbApp);
+  db = getFirestore(fbApp);
+} catch (err) {
+  console.error("Firebase init failed (running offline):", err);
+}
+
 // ===== SAFE STORAGE =====
 function safeLoad(key, fallback) {
   try {
@@ -8,8 +49,8 @@ function safeLoad(key, fallback) {
   }
 }
 
-if (typeof pdfjsLib !== "undefined") {
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
+if (typeof window.pdfjsLib !== "undefined") {
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
@@ -310,7 +351,6 @@ function detectSyllabusModule(subj, selectedModule, focus, setName, contextNotes
     }
   }
 
-  // Score focus first (heaviest weight), then setName, then snippet of notes
   const focusLower = (focus || "").toLowerCase();
   const setLower = (setName || "").toLowerCase();
   const notesLower = (contextNotes || "").slice(0, 3000).toLowerCase();
@@ -415,7 +455,24 @@ const homeBrandBtn = $("homeBrandBtn");
 const navHomeBtn = $("navHomeBtn");
 const navTrackerBtn = $("navTrackerBtn");
 const navSettingsBtn = $("navSettingsBtn");
+const navAuthBtn = $("navAuthBtn");
 const navAddSubjectBtn = $("navAddSubjectBtn");
+
+// Auth Modal DOM
+const authModal = $("authModal");
+const closeAuthBtn = $("closeAuthBtn");
+const authLoggedOutView = $("authLoggedOutView");
+const authLoggedInView = $("authLoggedInView");
+const googleSignInBtn = $("googleSignInBtn");
+const authEmailInput = $("authEmailInput");
+const authPasswordInput = $("authPasswordInput");
+const emailSignInBtn = $("emailSignInBtn");
+const emailSignUpBtn = $("emailSignUpBtn");
+const authUserEmail = $("authUserEmail");
+const authSyncStatus = $("authSyncStatus");
+const forceSyncBtn = $("forceSyncBtn");
+const signOutBtn = $("signOutBtn");
+const authStatusMsg = $("authStatusMsg");
 
 const settingsModal = $("settingsModal");
 const closeSettingsBtn = $("closeSettingsBtn");
@@ -489,7 +546,7 @@ const renameActiveHscSetBtn = $("renameActiveHscSetBtn");
 const resetMcqSetBtn = $("resetMcqSetBtn");
 const hscActiveQuestionsList = $("hscActiveQuestionsList");
 
-// Auto-inject Syllabus Module / Focus Area selector right above Target Focus
+// Auto-inject Syllabus Module selector above Target Focus
 let genSyllabusModule = $("genSyllabusModule");
 if (!genSyllabusModule && genFocus) {
   const focusField = genFocus.closest(".field");
@@ -601,6 +658,209 @@ const adaptFeedbackBox = $("adaptFeedbackBox");
 const timeHard = $("timeHard");
 const timeGood = $("timeGood");
 const timeEasy = $("timeEasy");
+
+// ===== FIREBASE AUTH & CLOUD SYNC =====
+function updateAuthUI(syncLabel = null) {
+  if (!navAuthBtn) return;
+  if (currentUser) {
+    navAuthBtn.innerHTML = `<span class="sync-dot"></span>${syncLabel || "Synced"}`;
+    if (authLoggedOutView) authLoggedOutView.classList.add("hidden");
+    if (authLoggedInView) authLoggedInView.classList.remove("hidden");
+    if (authUserEmail) authUserEmail.textContent = currentUser.email || currentUser.displayName || "Signed In";
+    if (authSyncStatus && syncLabel) authSyncStatus.textContent = syncLabel;
+  } else {
+    navAuthBtn.textContent = "Sign In";
+    if (authLoggedOutView) authLoggedOutView.classList.remove("hidden");
+    if (authLoggedInView) authLoggedInView.classList.add("hidden");
+  }
+}
+
+async function pushToCloudNow() {
+  if (!currentUser || !db) return;
+  updateAuthUI("Saving...");
+  try {
+    const ref = doc(db, "users", currentUser.uid, "data", "hub");
+    await setDoc(ref, {
+      subjects,
+      subjectSets,
+      subjectSubSets,
+      decks,
+      hscQuestions,
+      reviewHistory,
+      apiKey: localStorage.getItem(API_KEY_STORAGE) || "",
+      apiModel: getApiModel(),
+      updatedAt: Date.now(),
+    });
+    const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    updateAuthUI("Synced");
+    if (authSyncStatus) authSyncStatus.textContent = `Last synced at ${timeStr}`;
+  } catch (err) {
+    console.error("Cloud sync error:", err);
+    updateAuthUI("Sync Error");
+    if (authSyncStatus) authSyncStatus.textContent = `Sync error: ${err.message}`;
+  }
+}
+
+function scheduleCloudSync() {
+  if (!currentUser || !db) return;
+  clearTimeout(cloudSyncTimer);
+  updateAuthUI("Saving...");
+  cloudSyncTimer = setTimeout(pushToCloudNow, 800);
+}
+
+async function loadFromCloud(user) {
+  if (!user || !db) return;
+  updateAuthUI("Loading...");
+  try {
+    const ref = doc(db, "users", user.uid, "data", "hub");
+    const snap = await getDoc(ref);
+
+    if (snap.exists()) {
+      const data = snap.data();
+      const cloudHasContent =
+        (Array.isArray(data.decks) && data.decks.length > 0) ||
+        (Array.isArray(data.hscQuestions) && data.hscQuestions.length > 0);
+      const localHasContent = decks.length > 0 || hscQuestions.length > 0;
+
+      if (!cloudHasContent && localHasContent) {
+        await pushToCloudNow();
+        return;
+      }
+
+      if (Array.isArray(data.subjects) && data.subjects.length) subjects = data.subjects;
+      if (data.subjectSets && typeof data.subjectSets === "object") subjectSets = data.subjectSets;
+      if (data.subjectSubSets && typeof data.subjectSubSets === "object") subjectSubSets = data.subjectSubSets;
+      if (Array.isArray(data.decks)) decks = data.decks;
+      if (Array.isArray(data.hscQuestions)) hscQuestions = data.hscQuestions;
+      if (Array.isArray(data.reviewHistory)) reviewHistory = data.reviewHistory;
+
+      if (data.apiKey && !localStorage.getItem(API_KEY_STORAGE)) {
+        localStorage.setItem(API_KEY_STORAGE, data.apiKey);
+      }
+      if (data.apiModel && data.apiModel !== "gemini-2.5-flash") {
+        localStorage.setItem(API_MODEL_STORAGE, data.apiModel);
+      }
+
+      if (!subjects.includes(activeSubject)) activeSubject = subjects[0] || "Economics";
+      saveAll(true); // Save locally without looping back to cloud
+
+      // Refresh current view
+      if (views.home.classList.contains("active")) renderHome();
+      else if (views.tracker.classList.contains("active")) renderTracker();
+      else if (views.subject.classList.contains("active")) renderSubjectWorkspace();
+
+      updateAuthUI("Synced");
+      if (authSyncStatus) authSyncStatus.textContent = "Loaded from cloud";
+    } else {
+      // First sign-in: upload existing local data to cloud
+      await pushToCloudNow();
+    }
+  } catch (err) {
+    console.error("Cloud load error:", err);
+    updateAuthUI("Sync Error");
+    if (authStatusMsg) {
+      authStatusMsg.textContent = `Could not load cloud data: ${err.message}`;
+      authStatusMsg.style.color = "var(--scarlet)";
+    }
+  }
+}
+
+if (auth) {
+  onAuthStateChanged(auth, async (user) => {
+    currentUser = user;
+    updateAuthUI();
+    if (user) {
+      await loadFromCloud(user);
+    }
+  });
+}
+
+if (navAuthBtn && authModal) {
+  navAuthBtn.addEventListener("click", () => {
+    if (authStatusMsg) authStatusMsg.textContent = "";
+    updateAuthUI();
+    authModal.classList.remove("hidden");
+  });
+}
+if (closeAuthBtn && authModal) {
+  closeAuthBtn.addEventListener("click", () => authModal.classList.add("hidden"));
+}
+
+if (googleSignInBtn && auth) {
+  googleSignInBtn.addEventListener("click", async () => {
+    authStatusMsg.textContent = "Opening Google Sign-In...";
+    authStatusMsg.style.color = "var(--muted)";
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+      authStatusMsg.textContent = "Signed in!";
+      authStatusMsg.style.color = "var(--success)";
+      setTimeout(() => authModal.classList.add("hidden"), 500);
+    } catch (err) {
+      authStatusMsg.textContent = err.message || "Google sign-in failed.";
+      authStatusMsg.style.color = "var(--scarlet)";
+    }
+  });
+}
+
+if (emailSignInBtn && auth) {
+  emailSignInBtn.addEventListener("click", async () => {
+    const email = authEmailInput.value.trim();
+    const pass = authPasswordInput.value;
+    if (!email || !pass) {
+      authStatusMsg.textContent = "Enter both email and password.";
+      authStatusMsg.style.color = "var(--scarlet)";
+      return;
+    }
+    authStatusMsg.textContent = "Signing in...";
+    authStatusMsg.style.color = "var(--muted)";
+    try {
+      await signInWithEmailAndPassword(auth, email, pass);
+      authStatusMsg.textContent = "Signed in!";
+      authStatusMsg.style.color = "var(--success)";
+      setTimeout(() => authModal.classList.add("hidden"), 500);
+    } catch (err) {
+      authStatusMsg.textContent = err.message || "Sign-in failed.";
+      authStatusMsg.style.color = "var(--scarlet)";
+    }
+  });
+}
+
+if (emailSignUpBtn && auth) {
+  emailSignUpBtn.addEventListener("click", async () => {
+    const email = authEmailInput.value.trim();
+    const pass = authPasswordInput.value;
+    if (!email || pass.length < 6) {
+      authStatusMsg.textContent = "Enter a valid email and a password of 6+ characters.";
+      authStatusMsg.style.color = "var(--scarlet)";
+      return;
+    }
+    authStatusMsg.textContent = "Creating account...";
+    authStatusMsg.style.color = "var(--muted)";
+    try {
+      await createUserWithEmailAndPassword(auth, email, pass);
+      authStatusMsg.textContent = "Account created & synced!";
+      authStatusMsg.style.color = "var(--success)";
+      setTimeout(() => authModal.classList.add("hidden"), 600);
+    } catch (err) {
+      authStatusMsg.textContent = err.message || "Account creation failed.";
+      authStatusMsg.style.color = "var(--scarlet)";
+    }
+  });
+}
+
+if (forceSyncBtn) {
+  forceSyncBtn.addEventListener("click", () => pushToCloudNow());
+}
+
+if (signOutBtn && auth) {
+  signOutBtn.addEventListener("click", async () => {
+    await signOut(auth);
+    authStatusMsg.textContent = "Signed out (local copy kept on this device).";
+    authStatusMsg.style.color = "var(--muted)";
+    updateAuthUI();
+  });
+}
 
 // ===== VOICE DICTATION =====
 let activeRecognition = null;
@@ -738,7 +998,7 @@ function populateSubSetSelect(selectEl, subj, setName, selectedVal) {
   });
 }
 
-function saveAll() {
+function saveAll(skipCloud = false) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(decks));
     localStorage.setItem(SUBJECTS_KEY, JSON.stringify(subjects));
@@ -749,6 +1009,7 @@ function saveAll() {
   } catch (e) {
     console.error("Failed to save to localStorage:", e);
   }
+  if (!skipCloud) scheduleCloudSync();
 }
 
 function clearAllTimers() {
@@ -1084,6 +1345,7 @@ closeSettingsBtn.addEventListener("click", () => settingsModal.classList.add("hi
 saveSettingsBtn.addEventListener("click", () => {
   localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim());
   localStorage.setItem(API_MODEL_STORAGE, apiModelInput.value.trim() || DEFAULT_MODEL);
+  scheduleCloudSync();
   settingsStatus.textContent = "Saved.";
   settingsStatus.style.color = "var(--success)";
   setTimeout(() => settingsModal.classList.add("hidden"), 500);
@@ -1092,6 +1354,7 @@ saveSettingsBtn.addEventListener("click", () => {
 clearApiKeyBtn.addEventListener("click", () => {
   localStorage.removeItem(API_KEY_STORAGE);
   apiKeyInput.value = "";
+  scheduleCloudSync();
   settingsStatus.textContent = "API key removed.";
   settingsStatus.style.color = "var(--muted)";
 });
@@ -1686,10 +1949,10 @@ genContextFile.addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-    if (typeof pdfjsLib === "undefined") { setBanner(subjectStatusBanner, "error", "PDF reader unavailable."); e.target.value = ""; return; }
+    if (typeof window.pdfjsLib === "undefined") { setBanner(subjectStatusBanner, "error", "PDF reader unavailable."); e.target.value = ""; return; }
     setBanner(subjectStatusBanner, "info", `Reading "${escapeHTML(file.name)}"...`);
     try {
-      const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+      const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
       let text = "";
       for (let i = 1; i <= pdf.numPages; i++) {
         const content = await (await pdf.getPage(i)).getTextContent();
@@ -1849,7 +2112,6 @@ generateHscBtn.addEventListener("click", async () => {
 
   if (hasKey) {
     try {
-      // Strict Module Boundary Block (prevents cross-topic bleed!)
       let syllabusBoundaryBlock = "";
       if (moduleInfo.matched) {
         syllabusBoundaryBlock = `=== STRICT SYLLABUS MODULE BOUNDARY (DO NOT CROSS) ===
