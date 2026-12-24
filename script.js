@@ -61,6 +61,7 @@ const SETS_KEY = "essay_memoriser_sets_v1";
 const SUBSETS_KEY = "essay_memoriser_subsets_v1";
 const HSC_KEY = "essay_memoriser_hsc_v1";
 const HISTORY_KEY = "essay_memoriser_history_v1";
+const MASTERY_KEY = "essay_memoriser_mastery_v1";
 const API_KEY_STORAGE = "essay_memoriser_gemini_key";
 const API_MODEL_STORAGE = "essay_memoriser_gemini_model";
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
@@ -412,6 +413,9 @@ let hscQuestions = safeLoad(HSC_KEY, []).map((h) => ({
 let reviewHistory = safeLoad(HISTORY_KEY, []);
 if (!Array.isArray(reviewHistory)) reviewHistory = [];
 
+let syllabusMastery = safeLoad(MASTERY_KEY, {});
+if (typeof syllabusMastery !== "object" || syllabusMastery === null) syllabusMastery = {};
+
 // UI State
 let activeSubject = subjects[0] || "Economics";
 let lastPopulatedModuleSubject = null;
@@ -546,6 +550,15 @@ const renameActiveHscSetBtn = $("renameActiveHscSetBtn");
 const resetMcqSetBtn = $("resetMcqSetBtn");
 const hscActiveQuestionsList = $("hscActiveQuestionsList");
 
+// Auto-inject Syllabus Mastery Strip at top of Practice Sets Overview
+let masteryStripEl = $("masteryStripEl");
+if (!masteryStripEl && hscSetsOverview) {
+  masteryStripEl = document.createElement("div");
+  masteryStripEl.id = "masteryStripEl";
+  masteryStripEl.className = "mastery-strip hidden";
+  hscSetsOverview.insertBefore(masteryStripEl, hscSetsOverview.firstChild);
+}
+
 // Auto-inject Syllabus Module selector above Target Focus
 let genSyllabusModule = $("genSyllabusModule");
 if (!genSyllabusModule && genFocus) {
@@ -584,6 +597,156 @@ function populateSyllabusModules(subj) {
     if (m.name === prevVal) opt.selected = true;
     genSyllabusModule.appendChild(opt);
   });
+}
+
+// ===== SYLLABUS MASTERY TRAFFIC-LIGHT ENGINE =====
+function getSubjectMasteryMap(subj) {
+  if (!syllabusMastery[subj] || typeof syllabusMastery[subj] !== "object") {
+    syllabusMastery[subj] = {};
+  }
+  return syllabusMastery[subj];
+}
+
+function recordDotPointScore(subj, label, moduleName, pct, manualStatus = null) {
+  const cleanLabel = (label || "").trim();
+  if (!cleanLabel) return null;
+  const key = cleanLabel.toLowerCase().replace(/\s+/g, " ");
+  const map = getSubjectMasteryMap(subj);
+  const prev = map[key] || { label: cleanLabel, module: moduleName || "", attempts: 0 };
+
+  let status = manualStatus;
+  if (!status) {
+    if (pct < 75) status = "red";
+    else if (pct < 100) status = "amber";
+    else status = "green";
+  }
+
+  map[key] = {
+    label: prev.label || cleanLabel,
+    module: moduleName || prev.module || "",
+    status,
+    lastPct: typeof pct === "number" ? pct : status === "green" ? 100 : status === "amber" ? 85 : 50,
+    attempts: (prev.attempts || 0) + 1,
+    updatedAt: Date.now(),
+  };
+
+  saveAll();
+  renderMasteryStrip();
+  return map[key];
+}
+
+function parseScoreFromAI(text, fallbackMarksStr) {
+  const str = String(text || "");
+  const explicit = str.match(/SCORE\s*:\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/i);
+  if (explicit) {
+    const got = parseFloat(explicit[1]);
+    const total = parseFloat(explicit[2]);
+    if (total > 0) return { got, total, pct: Math.min(100, Math.round((got / total) * 100)) };
+  }
+  const fallback = str.match(/(\d+(?:\.\d+)?)\s*(?:\/|out of)\s*(\d+(?:\.\d+)?)/i);
+  if (fallback) {
+    const got = parseFloat(fallback[1]);
+    const total = parseFloat(fallback[2]);
+    if (total > 0) return { got, total, pct: Math.min(100, Math.round((got / total) * 100)) };
+  }
+  const maxM = parseFloat(String(fallbackMarksStr || "").match(/\d+/)?.[0] || "0");
+  return maxM > 0 ? null : null;
+}
+
+function getPriorityPointsForSubject(subj) {
+  const map = getSubjectMasteryMap(subj);
+  const entries = Object.values(map);
+  return {
+    red: entries.filter((e) => e.status === "red").sort((a, b) => a.lastPct - b.lastPct),
+    amber: entries.filter((e) => e.status === "amber").sort((a, b) => a.lastPct - b.lastPct),
+    green: entries.filter((e) => e.status === "green"),
+  };
+}
+
+function openGeneratorWithFocus(focusText, moduleName = "auto") {
+  hscGeneratorBox.classList.remove("hidden");
+  genType.value = "short";
+  updateGenTypeUI();
+  genFocus.value = focusText;
+  if (genSyllabusModule && moduleName && moduleName !== "auto") {
+    const exists = Array.from(genSyllabusModule.options).some((o) => o.value === moduleName);
+    if (exists) genSyllabusModule.value = moduleName;
+  }
+  hscGeneratorBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function renderMasteryStrip() {
+  if (!masteryStripEl) return;
+  const { red, amber, green } = getPriorityPointsForSubject(activeSubject);
+  const all = [...red, ...amber, ...green];
+
+  if (!all.length) {
+    masteryStripEl.classList.add("hidden");
+    return;
+  }
+
+  masteryStripEl.classList.remove("hidden");
+  masteryStripEl.innerHTML = `
+    <div class="mastery-strip-head">
+      <div class="title-row">
+        <strong style="font-size:0.85rem;">Syllabus Dot-Point Mastery</strong>
+        <span class="mono-muted">${red.length} Red &middot; ${amber.length} Flagged &middot; ${green.length} Mastered</span>
+      </div>
+      <div class="btn-group">
+        ${red.length ? `<button class="btn primary btn-sm" id="drillRedBtn">Drill Red (${red.length})</button>` : ""}
+        ${amber.length ? `<button class="btn secondary btn-sm" id="drillAmberBtn">Polish Flagged (${amber.length})</button>` : ""}
+      </div>
+    </div>
+    <div class="mastery-pills" id="masteryPillsWrap"></div>
+  `;
+
+  const pillsWrap = masteryStripEl.querySelector("#masteryPillsWrap");
+  all.forEach((item) => {
+    const key = item.label.toLowerCase().replace(/\s+/g, " ");
+    const pill = document.createElement("button");
+    pill.className = `m-pill ${item.status}`;
+    pill.title = `${item.module ? item.module + " · " : ""}Click to generate targeted practice`;
+    pill.innerHTML = `
+      <span>${escapeHTML(item.label)}</span>
+      <span class="m-pill-pct">${item.lastPct}%</span>
+      <span class="m-pill-del" title="Remove">&times;</span>
+    `;
+    pill.addEventListener("click", (e) => {
+      if (e.target.classList.contains("m-pill-del")) {
+        e.stopPropagation();
+        delete getSubjectMasteryMap(activeSubject)[key];
+        saveAll();
+        renderMasteryStrip();
+        return;
+      }
+      openGeneratorWithFocus(item.label, item.module || "auto");
+    });
+    pillsWrap.appendChild(pill);
+  });
+
+  const drillRedBtn = masteryStripEl.querySelector("#drillRedBtn");
+  if (drillRedBtn) {
+    drillRedBtn.addEventListener("click", () => {
+      const topRed = red.slice(0, 4);
+      const uniqueMods = [...new Set(topRed.map((r) => r.module).filter(Boolean))];
+      openGeneratorWithFocus(
+        topRed.map((r) => r.label).join(", "),
+        uniqueMods.length === 1 ? uniqueMods[0] : "auto"
+      );
+    });
+  }
+
+  const drillAmberBtn = masteryStripEl.querySelector("#drillAmberBtn");
+  if (drillAmberBtn) {
+    drillAmberBtn.addEventListener("click", () => {
+      const topAmber = amber.slice(0, 4);
+      const uniqueMods = [...new Set(topAmber.map((a) => a.module).filter(Boolean))];
+      openGeneratorWithFocus(
+        topAmber.map((a) => a.label).join(", "),
+        uniqueMods.length === 1 ? uniqueMods[0] : "auto"
+      );
+    });
+  }
 }
 
 const editorHeading = $("editorHeading");
@@ -687,6 +850,7 @@ async function pushToCloudNow() {
       decks,
       hscQuestions,
       reviewHistory,
+      syllabusMastery,
       apiKey: localStorage.getItem(API_KEY_STORAGE) || "",
       apiModel: getApiModel(),
       updatedAt: Date.now(),
@@ -733,6 +897,7 @@ async function loadFromCloud(user) {
       if (Array.isArray(data.decks)) decks = data.decks;
       if (Array.isArray(data.hscQuestions)) hscQuestions = data.hscQuestions;
       if (Array.isArray(data.reviewHistory)) reviewHistory = data.reviewHistory;
+      if (data.syllabusMastery && typeof data.syllabusMastery === "object") syllabusMastery = data.syllabusMastery;
 
       if (data.apiKey && !localStorage.getItem(API_KEY_STORAGE)) {
         localStorage.setItem(API_KEY_STORAGE, data.apiKey);
@@ -742,9 +907,8 @@ async function loadFromCloud(user) {
       }
 
       if (!subjects.includes(activeSubject)) activeSubject = subjects[0] || "Economics";
-      saveAll(true); // Save locally without looping back to cloud
+      saveAll(true);
 
-      // Refresh current view
       if (views.home.classList.contains("active")) renderHome();
       else if (views.tracker.classList.contains("active")) renderTracker();
       else if (views.subject.classList.contains("active")) renderSubjectWorkspace();
@@ -752,7 +916,6 @@ async function loadFromCloud(user) {
       updateAuthUI("Synced");
       if (authSyncStatus) authSyncStatus.textContent = "Loaded from cloud";
     } else {
-      // First sign-in: upload existing local data to cloud
       await pushToCloudNow();
     }
   } catch (err) {
@@ -769,9 +932,7 @@ if (auth) {
   onAuthStateChanged(auth, async (user) => {
     currentUser = user;
     updateAuthUI();
-    if (user) {
-      await loadFromCloud(user);
-    }
+    if (user) await loadFromCloud(user);
   });
 }
 
@@ -782,17 +943,14 @@ if (navAuthBtn && authModal) {
     authModal.classList.remove("hidden");
   });
 }
-if (closeAuthBtn && authModal) {
-  closeAuthBtn.addEventListener("click", () => authModal.classList.add("hidden"));
-}
+if (closeAuthBtn && authModal) closeAuthBtn.addEventListener("click", () => authModal.classList.add("hidden"));
 
 if (googleSignInBtn && auth) {
   googleSignInBtn.addEventListener("click", async () => {
     authStatusMsg.textContent = "Opening Google Sign-In...";
     authStatusMsg.style.color = "var(--muted)";
     try {
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      await signInWithPopup(auth, new GoogleAuthProvider());
       authStatusMsg.textContent = "Signed in!";
       authStatusMsg.style.color = "var(--success)";
       setTimeout(() => authModal.classList.add("hidden"), 500);
@@ -805,54 +963,31 @@ if (googleSignInBtn && auth) {
 
 if (emailSignInBtn && auth) {
   emailSignInBtn.addEventListener("click", async () => {
-    const email = authEmailInput.value.trim();
-    const pass = authPasswordInput.value;
-    if (!email || !pass) {
-      authStatusMsg.textContent = "Enter both email and password.";
-      authStatusMsg.style.color = "var(--scarlet)";
-      return;
-    }
-    authStatusMsg.textContent = "Signing in...";
-    authStatusMsg.style.color = "var(--muted)";
+    const email = authEmailInput.value.trim(), pass = authPasswordInput.value;
+    if (!email || !pass) { authStatusMsg.textContent = "Enter both email and password."; authStatusMsg.style.color = "var(--scarlet)"; return; }
+    authStatusMsg.textContent = "Signing in..."; authStatusMsg.style.color = "var(--muted)";
     try {
       await signInWithEmailAndPassword(auth, email, pass);
-      authStatusMsg.textContent = "Signed in!";
-      authStatusMsg.style.color = "var(--success)";
+      authStatusMsg.textContent = "Signed in!"; authStatusMsg.style.color = "var(--success)";
       setTimeout(() => authModal.classList.add("hidden"), 500);
-    } catch (err) {
-      authStatusMsg.textContent = err.message || "Sign-in failed.";
-      authStatusMsg.style.color = "var(--scarlet)";
-    }
+    } catch (err) { authStatusMsg.textContent = err.message || "Sign-in failed."; authStatusMsg.style.color = "var(--scarlet)"; }
   });
 }
 
 if (emailSignUpBtn && auth) {
   emailSignUpBtn.addEventListener("click", async () => {
-    const email = authEmailInput.value.trim();
-    const pass = authPasswordInput.value;
-    if (!email || pass.length < 6) {
-      authStatusMsg.textContent = "Enter a valid email and a password of 6+ characters.";
-      authStatusMsg.style.color = "var(--scarlet)";
-      return;
-    }
-    authStatusMsg.textContent = "Creating account...";
-    authStatusMsg.style.color = "var(--muted)";
+    const email = authEmailInput.value.trim(), pass = authPasswordInput.value;
+    if (!email || pass.length < 6) { authStatusMsg.textContent = "Enter a valid email and a password of 6+ characters."; authStatusMsg.style.color = "var(--scarlet)"; return; }
+    authStatusMsg.textContent = "Creating account..."; authStatusMsg.style.color = "var(--muted)";
     try {
       await createUserWithEmailAndPassword(auth, email, pass);
-      authStatusMsg.textContent = "Account created & synced!";
-      authStatusMsg.style.color = "var(--success)";
+      authStatusMsg.textContent = "Account created & synced!"; authStatusMsg.style.color = "var(--success)";
       setTimeout(() => authModal.classList.add("hidden"), 600);
-    } catch (err) {
-      authStatusMsg.textContent = err.message || "Account creation failed.";
-      authStatusMsg.style.color = "var(--scarlet)";
-    }
+    } catch (err) { authStatusMsg.textContent = err.message || "Account creation failed."; authStatusMsg.style.color = "var(--scarlet)"; }
   });
 }
 
-if (forceSyncBtn) {
-  forceSyncBtn.addEventListener("click", () => pushToCloudNow());
-}
-
+if (forceSyncBtn) forceSyncBtn.addEventListener("click", () => pushToCloudNow());
 if (signOutBtn && auth) {
   signOutBtn.addEventListener("click", async () => {
     await signOut(auth);
@@ -881,32 +1016,20 @@ function stopDictation() {
 
 function attachDictation(btn, targetTextarea) {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRec) {
-    btn.title = "Voice dictation not supported in this browser";
-    btn.style.opacity = "0.4";
-    return;
-  }
+  if (!SpeechRec) { btn.title = "Voice dictation not supported in this browser"; btn.style.opacity = "0.4"; return; }
   btn.addEventListener("click", () => {
     if (activeDictateBtn === btn) { stopDictation(); return; }
     stopDictation();
     const rec = new SpeechRec();
-    rec.lang = "en-AU";
-    rec.continuous = true;
-    rec.interimResults = false;
-    activeRecognition = rec;
-    activeDictateBtn = btn;
-    btn.classList.add("recording");
-    btn.innerHTML = "&#9632; Stop";
-
+    rec.lang = "en-AU"; rec.continuous = true; rec.interimResults = false;
+    activeRecognition = rec; activeDictateBtn = btn;
+    btn.classList.add("recording"); btn.innerHTML = "&#9632; Stop";
     rec.onresult = (e) => {
       let transcript = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         if (e.results[i].isFinal) transcript += e.results[i][0].transcript + " ";
       }
-      if (transcript) {
-        targetTextarea.value = (targetTextarea.value + " " + transcript).trim();
-        targetTextarea.dispatchEvent(new Event("input"));
-      }
+      if (transcript) { targetTextarea.value = (targetTextarea.value + " " + transcript).trim(); targetTextarea.dispatchEvent(new Event("input")); }
     };
     rec.onend = () => { if (activeRecognition === rec) stopDictation(); };
     rec.start();
@@ -927,29 +1050,17 @@ function processHandwritingPhoto(file) {
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           const scale = maxDim / Math.max(width, height);
-          width = Math.round(width * scale);
-          height = Math.round(height * scale);
+          width = Math.round(width * scale); height = Math.round(height * scale);
         }
         const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = width; canvas.height = height;
         canvas.getContext("2d").drawImage(img, 0, 0, width, height);
         const compressedUrl = canvas.toDataURL("image/jpeg", 0.85);
-        resolve({
-          name: file.name,
-          previewUrl: compressedUrl,
-          mimeType: "image/jpeg",
-          data: compressedUrl.split(",")[1],
-        });
+        resolve({ name: file.name, previewUrl: compressedUrl, mimeType: "image/jpeg", data: compressedUrl.split(",")[1] });
       };
       img.onerror = () => {
         const parts = String(dataUrl).split(",");
-        resolve({
-          name: file.name,
-          previewUrl: dataUrl,
-          mimeType: file.type || "image/jpeg",
-          data: parts[1] || "",
-        });
+        resolve({ name: file.name, previewUrl: dataUrl, mimeType: file.type || "image/jpeg", data: parts[1] || "" });
       };
       img.src = dataUrl;
     };
@@ -958,26 +1069,19 @@ function processHandwritingPhoto(file) {
 }
 
 // ===== HELPERS =====
-function getSetsForSubject(subj) {
-  if (!Array.isArray(subjectSets[subj])) subjectSets[subj] = [];
-  return subjectSets[subj];
-}
-
+function getSetsForSubject(subj) { if (!Array.isArray(subjectSets[subj])) subjectSets[subj] = []; return subjectSets[subj]; }
 function ensureSetExists(subj, setName) {
   const clean = (setName || "Uncategorised").trim() || "Uncategorised";
   const list = getSetsForSubject(subj);
   if (!list.includes(clean)) list.push(clean);
   return clean;
 }
-
 function subSetKey(subj, setName) { return `${subj}::${setName}`; }
-
 function getSubSetsForSet(subj, setName) {
   const key = subSetKey(subj, setName);
   if (!Array.isArray(subjectSubSets[key])) subjectSubSets[key] = [];
   return subjectSubSets[key];
 }
-
 function ensureSubSetExists(subj, setName, subName) {
   const clean = (subName || "").trim();
   if (!clean || clean === "All") return "";
@@ -985,14 +1089,12 @@ function ensureSubSetExists(subj, setName, subName) {
   if (!list.includes(clean)) list.push(clean);
   return clean;
 }
-
 function populateSubSetSelect(selectEl, subj, setName, selectedVal) {
   const list = getSubSetsForSet(subj, setName);
   selectEl.innerHTML = `<option value="">-- No Sub-set --</option>`;
   list.forEach((sub) => {
     const opt = document.createElement("option");
-    opt.value = sub;
-    opt.textContent = sub;
+    opt.value = sub; opt.textContent = sub;
     if (sub === selectedVal) opt.selected = true;
     selectEl.appendChild(opt);
   });
@@ -1006,23 +1108,14 @@ function saveAll(skipCloud = false) {
     localStorage.setItem(SUBSETS_KEY, JSON.stringify(subjectSubSets));
     localStorage.setItem(HSC_KEY, JSON.stringify(hscQuestions));
     localStorage.setItem(HISTORY_KEY, JSON.stringify(reviewHistory));
-  } catch (e) {
-    console.error("Failed to save to localStorage:", e);
-  }
+    localStorage.setItem(MASTERY_KEY, JSON.stringify(syllabusMastery));
+  } catch (e) { console.error("Failed to save to localStorage:", e); }
   if (!skipCloud) scheduleCloudSync();
 }
 
-function clearAllTimers() {
-  Object.keys(activeTimers).forEach((k) => {
-    clearInterval(activeTimers[k]);
-    delete activeTimers[k];
-  });
-}
-
+function clearAllTimers() { Object.keys(activeTimers).forEach((k) => { clearInterval(activeTimers[k]); delete activeTimers[k]; }); }
 function showView(name) {
-  clearAllTimers();
-  stopDictation();
-  document.body.style.overflow = "";
+  clearAllTimers(); stopDictation(); document.body.style.overflow = "";
   Object.values(views).forEach((v) => v.classList.remove("active"));
   views[name].classList.add("active");
   navHomeBtn.classList.toggle("active", name === "home" || name === "subject");
@@ -1032,33 +1125,10 @@ function showView(name) {
   if (name === "subject") renderSubjectWorkspace();
   renderBottomSubSetBar();
 }
-
-function escapeHTML(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function normalizeText(str, lenient) {
-  let clean = str.trim().replace(/\s+/g, " ");
-  if (lenient) clean = clean.toLowerCase().replace(/[.,/#!$%^&*;:{}=\-_`~()'"]/g, "");
-  return clean;
-}
-
-function shuffleArray(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
+function escapeHTML(str) { return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+function normalizeText(str, lenient) { let clean = str.trim().replace(/\s+/g, " "); if (lenient) clean = clean.toLowerCase().replace(/[.,/#!$%^&*;:{}=\-_`~()'"]/g, ""); return clean; }
+function shuffleArray(arr) { const copy = [...arr]; for (let i = copy.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [copy[i], copy[j]] = [copy[j], copy[i]]; } return copy; }
 function formatInterval(days) { return days < 1 ? `${Math.round(days * 24)}h` : `${Math.round(days)}d`; }
-
 function formatDueCountdown(dueMs) {
   const diff = dueMs - Date.now();
   if (diff <= 0) return "Due Now";
@@ -1067,39 +1137,16 @@ function formatDueCountdown(dueMs) {
   const days = Math.round(hrs / 24);
   return days === 1 ? "Tomorrow" : `In ${days} days`;
 }
-
-function formatClock(totalSeconds) {
-  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`;
-}
-
-function setBanner(el, type, htmlContent) {
-  if (!htmlContent) { el.className = "banner hidden"; el.innerHTML = ""; return; }
-  el.className = `banner ${type}`;
-  el.innerHTML = htmlContent;
-}
-
-function groupBySet(items) {
-  const map = {};
-  items.forEach((item) => {
-    const s = item.set || "Uncategorised";
-    if (!map[s]) map[s] = [];
-    map[s].push(item);
-  });
-  return map;
-}
+function formatClock(totalSeconds) { return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`; }
+function setBanner(el, type, htmlContent) { if (!htmlContent) { el.className = "banner hidden"; el.innerHTML = ""; return; } el.className = `banner ${type}`; el.innerHTML = htmlContent; }
+function groupBySet(items) { const map = {}; items.forEach((item) => { const s = item.set || "Uncategorised"; if (!map[s]) map[s] = []; map[s].push(item); }); return map; }
 
 // ===== BOTTOM SUB-SET DOCK =====
 function renderBottomSubSetBar() {
   const currentSet = !isBlindDrillMode && (openHscSetName || (activeSetFilter !== "All" ? activeSetFilter : null));
   const inSubjectView = views.subject.classList.contains("active");
-  if (!inSubjectView || !currentSet) {
-    bottomSubSetBar.classList.add("hidden");
-    document.body.classList.remove("has-bottom-dock");
-    return;
-  }
-  bottomSubSetBar.classList.remove("hidden");
-  document.body.classList.add("has-bottom-dock");
-  bottomSubSetLabel.textContent = `${currentSet}`;
+  if (!inSubjectView || !currentSet) { bottomSubSetBar.classList.add("hidden"); document.body.classList.remove("has-bottom-dock"); return; }
+  bottomSubSetBar.classList.remove("hidden"); document.body.classList.add("has-bottom-dock"); bottomSubSetLabel.textContent = `${currentSet}`;
 
   const subNames = new Set(getSubSetsForSet(activeSubject, currentSet));
   decks.filter((d) => d.subject === activeSubject && (d.set || "Uncategorised") === currentSet && d.subSet).forEach((d) => subNames.add(d.subSet));
@@ -1107,8 +1154,7 @@ function renderBottomSubSetBar() {
 
   subSetFilterBar.innerHTML = "";
   const allBtn = document.createElement("button");
-  allBtn.className = `set-pill ${activeSubSetFilter === "All" ? "active" : ""}`;
-  allBtn.textContent = "All";
+  allBtn.className = `set-pill ${activeSubSetFilter === "All" ? "active" : ""}`; allBtn.textContent = "All";
   allBtn.addEventListener("click", () => { activeSubSetFilter = "All"; renderSubjectWorkspace(); });
   subSetFilterBar.appendChild(allBtn);
 
@@ -1121,9 +1167,7 @@ function renderBottomSubSetBar() {
         e.stopPropagation();
         const next = prompt(`Rename sub-set "${subName}" to:`, subName);
         if (!next || !next.trim() || next.trim() === subName) return;
-        const trimmed = next.trim();
-        const list = getSubSetsForSet(activeSubject, currentSet);
-        const idx = list.indexOf(subName);
+        const trimmed = next.trim(), list = getSubSetsForSet(activeSubject, currentSet), idx = list.indexOf(subName);
         if (idx !== -1) list[idx] = trimmed; else list.push(trimmed);
         decks.forEach((d) => { if (d.subject === activeSubject && d.set === currentSet && d.subSet === subName) d.subSet = trimmed; });
         hscQuestions.forEach((h) => { if (h.subject === activeSubject && h.set === currentSet && h.subSet === subName) h.subSet = trimmed; });
@@ -1139,8 +1183,7 @@ function renderBottomSubSetBar() {
         if (activeSubSetFilter === subName) activeSubSetFilter = "All";
         saveAll(); renderSubjectWorkspace(); return;
       }
-      activeSubSetFilter = subName;
-      renderSubjectWorkspace();
+      activeSubSetFilter = subName; renderSubjectWorkspace();
     });
     subSetFilterBar.appendChild(pill);
   });
@@ -1152,8 +1195,7 @@ addSubSetBtn.addEventListener("click", () => {
   const name = prompt(`New Sub-set inside "${currentSet}":`);
   if (!name || !name.trim()) return;
   activeSubSetFilter = ensureSubSetExists(activeSubject, currentSet, name);
-  saveAll();
-  renderSubjectWorkspace();
+  saveAll(); renderSubjectWorkspace();
 });
 
 // ===== GENERATOR TOGGLES =====
@@ -1172,26 +1214,14 @@ genType.addEventListener("change", updateGenTypeUI);
 updateGenTypeUI();
 
 // ===== ANALYTICS =====
-function getOverallRetention() {
-  if (!reviewHistory.length) return null;
-  return Math.round((reviewHistory.filter((r) => r.rating !== "again").length / reviewHistory.length) * 100);
-}
-function getDeckRetention(deckId) {
-  const logs = reviewHistory.filter((r) => r.deckId === deckId);
-  return logs.length ? Math.round((logs.filter((r) => r.rating !== "again").length / logs.length) * 100) : null;
-}
-function getDeckMastery(deck) {
-  if (!deck.cards || !deck.cards.length) return 0;
-  return Math.round((deck.cards.reduce((s, c) => s + Math.min(1, (c.interval || 0) / 7), 0) / deck.cards.length) * 100);
-}
-function getDeckNextDue(deck) {
-  return deck.cards && deck.cards.length ? Math.min(...deck.cards.map((c) => c.due || Date.now())) : Date.now();
-}
+function getOverallRetention() { if (!reviewHistory.length) return null; return Math.round((reviewHistory.filter((r) => r.rating !== "again").length / reviewHistory.length) * 100); }
+function getDeckRetention(deckId) { const logs = reviewHistory.filter((r) => r.deckId === deckId); return logs.length ? Math.round((logs.filter((r) => r.rating !== "again").length / logs.length) * 100) : null; }
+function getDeckMastery(deck) { if (!deck.cards || !deck.cards.length) return 0; return Math.round((deck.cards.reduce((s, c) => s + Math.min(1, (c.interval || 0) / 7), 0) / deck.cards.length) * 100); }
+function getDeckNextDue(deck) { return deck.cards && deck.cards.length ? Math.min(...deck.cards.map((c) => c.due || Date.now())) : Date.now(); }
 function getStudyStreak() {
   if (!reviewHistory.length) return 0;
   const daySet = new Set(reviewHistory.map((r) => new Date(r.ts).toISOString().slice(0, 10)));
-  let streak = 0;
-  const d = new Date();
+  let streak = 0; const d = new Date();
   if (!daySet.has(d.toISOString().slice(0, 10))) d.setDate(d.getDate() - 1);
   while (daySet.has(d.toISOString().slice(0, 10))) { streak++; d.setDate(d.getDate() - 1); }
   return streak;
@@ -1199,13 +1229,9 @@ function getStudyStreak() {
 
 // ===== TRACKER =====
 function renderTracker() {
-  const ret = getOverallRetention();
-  const streak = getStudyStreak();
+  const ret = getOverallRetention(), streak = getStudyStreak();
   let totalParas = 0, masteredParas = 0;
-  decks.forEach((d) => {
-    totalParas += d.cards.length;
-    masteredParas += d.cards.filter((c) => (c.interval || 0) >= 7).length;
-  });
+  decks.forEach((d) => { totalParas += d.cards.length; masteredParas += d.cards.filter((c) => (c.interval || 0) >= 7).length; });
 
   trackerRetentionVal.textContent = ret !== null ? `${ret}%` : "--%";
   trackerStreakVal.textContent = `${streak} day${streak === 1 ? "" : "s"}`;
@@ -1214,28 +1240,15 @@ function renderTracker() {
 
   const currentFilter = trackerSubjectFilter.value || "All";
   trackerSubjectFilter.innerHTML = `<option value="All">All Subjects</option>`;
-  subjects.forEach((s) => {
-    const opt = document.createElement("option");
-    opt.value = s; opt.textContent = s;
-    if (s === currentFilter) opt.selected = true;
-    trackerSubjectFilter.appendChild(opt);
-  });
+  subjects.forEach((s) => { const opt = document.createElement("option"); opt.value = s; opt.textContent = s; if (s === currentFilter) opt.selected = true; trackerSubjectFilter.appendChild(opt); });
 
   const filtered = decks.filter((d) => currentFilter === "All" || d.subject === currentFilter).sort((a, b) => getDeckNextDue(a) - getDeckNextDue(b));
-  if (!filtered.length) {
-    trackerScheduleList.innerHTML = `<div class="empty-state">No essays scheduled yet.</div>`;
-    return;
-  }
+  if (!filtered.length) { trackerScheduleList.innerHTML = `<div class="empty-state">No essays scheduled yet.</div>`; return; }
 
   trackerScheduleList.innerHTML = "";
   const now = Date.now();
   filtered.forEach((deck) => {
-    const nextDue = getDeckNextDue(deck);
-    const dueCount = deck.cards.filter((c) => c.due <= now).length;
-    const mastery = getDeckMastery(deck);
-    const deckRet = getDeckRetention(deck.id);
-    const isDue = dueCount > 0;
-
+    const nextDue = getDeckNextDue(deck), dueCount = deck.cards.filter((c) => c.due <= now).length, mastery = getDeckMastery(deck), deckRet = getDeckRetention(deck.id), isDue = dueCount > 0;
     const row = document.createElement("div");
     row.className = `tracker-row ${isDue ? "due-now" : ""}`;
     row.innerHTML = `
@@ -1247,16 +1260,11 @@ function renderTracker() {
         </div>
         <div class="deck-meta">
           <span class="${isDue ? "due-text" : ""}">${isDue ? `${dueCount} due now` : `Next: ${formatDueCountdown(nextDue)}`}</span>
-          <span>&middot;</span>
-          <span>Mastery ${mastery}%</span>
-          <span>&middot;</span>
-          <span>Retention ${deckRet !== null ? `${deckRet}%` : "--"}</span>
+          <span>&middot;</span><span>Mastery ${mastery}%</span><span>&middot;</span><span>Retention ${deckRet !== null ? `${deckRet}%` : "--"}</span>
         </div>
         <div class="mastery-bar"><div class="mastery-fill" style="width:${mastery}%;"></div></div>
       </div>
-      <button class="btn ${isDue ? "primary" : "secondary"} btn-sm revise-now-btn">
-        ${isDue ? `Revise (${dueCount})` : "Practice"}
-      </button>
+      <button class="btn ${isDue ? "primary" : "secondary"} btn-sm revise-now-btn">${isDue ? `Revise (${dueCount})` : "Practice"}</button>
     `;
     row.querySelector(".revise-now-btn").addEventListener("click", () => { activeSubject = deck.subject; startStudy(deck.id, isDue); });
     trackerScheduleList.appendChild(row);
@@ -1271,8 +1279,8 @@ function renameSubject(oldName) {
   const trimmed = next.trim();
   if (subjects.includes(trimmed)) { alert("Subject already exists."); return; }
   subjects = subjects.map((s) => (s === oldName ? trimmed : s));
-  subjectSets[trimmed] = subjectSets[oldName] || [];
-  delete subjectSets[oldName];
+  subjectSets[trimmed] = subjectSets[oldName] || []; delete subjectSets[oldName];
+  if (syllabusMastery[oldName]) { syllabusMastery[trimmed] = syllabusMastery[oldName]; delete syllabusMastery[oldName]; }
   Object.keys(subjectSubSets).forEach((k) => {
     if (k.startsWith(`${oldName}::`)) { subjectSubSets[subSetKey(trimmed, k.slice(oldName.length + 2))] = subjectSubSets[k]; delete subjectSubSets[k]; }
   });
@@ -1287,20 +1295,18 @@ function deleteSubject(subj) {
   if (!confirm(`Delete "${subj}" and all of its essays and practice sets?`)) return;
   subjects = subjects.filter((s) => s !== subj);
   delete subjectSets[subj];
+  delete syllabusMastery[subj];
   Object.keys(subjectSubSets).forEach((k) => { if (k.startsWith(`${subj}::`)) delete subjectSubSets[k]; });
   decks = decks.filter((d) => d.subject !== subj);
   hscQuestions = hscQuestions.filter((h) => h.subject !== subj);
   if (activeSubject === subj) { activeSubject = subjects[0] || ""; activeSetFilter = "All"; activeSubSetFilter = "All"; }
-  saveAll();
-  showView("home");
+  saveAll(); showView("home");
 }
 
 function renameSet(subj, oldSetName) {
   const next = prompt(`Rename set "${oldSetName}" to:`, oldSetName);
   if (!next || !next.trim() || next.trim() === oldSetName) return;
-  const trimmed = next.trim();
-  const list = getSetsForSubject(subj);
-  const idx = list.indexOf(oldSetName);
+  const trimmed = next.trim(), list = getSetsForSubject(subj), idx = list.indexOf(oldSetName);
   if (idx !== -1) list[idx] = trimmed; else if (!list.includes(trimmed)) list.push(trimmed);
   const oldKey = subSetKey(subj, oldSetName);
   if (subjectSubSets[oldKey]) { subjectSubSets[subSetKey(subj, trimmed)] = subjectSubSets[oldKey]; delete subjectSubSets[oldKey]; }
@@ -1308,8 +1314,7 @@ function renameSet(subj, oldSetName) {
   hscQuestions.forEach((h) => { if (h.subject === subj && h.set === oldSetName) h.set = trimmed; });
   if (activeSetFilter === oldSetName) activeSetFilter = trimmed;
   if (openHscSetName === oldSetName) openHscSetName = trimmed;
-  saveAll();
-  renderSubjectWorkspace();
+  saveAll(); renderSubjectWorkspace();
 }
 
 function deleteSet(subj, setName) {
@@ -1320,8 +1325,7 @@ function deleteSet(subj, setName) {
   hscQuestions.forEach((h) => { if (h.subject === subj && h.set === setName) { h.set = "Uncategorised"; h.subSet = ""; } });
   if (activeSetFilter === setName) { activeSetFilter = "All"; activeSubSetFilter = "All"; }
   if (openHscSetName === setName) { openHscSetName = null; activeSubSetFilter = "All"; }
-  saveAll();
-  renderSubjectWorkspace();
+  saveAll(); renderSubjectWorkspace();
 }
 
 renameSubjectBtn.addEventListener("click", () => renameSubject(activeSubject));
@@ -1346,32 +1350,27 @@ saveSettingsBtn.addEventListener("click", () => {
   localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim());
   localStorage.setItem(API_MODEL_STORAGE, apiModelInput.value.trim() || DEFAULT_MODEL);
   scheduleCloudSync();
-  settingsStatus.textContent = "Saved.";
-  settingsStatus.style.color = "var(--success)";
+  settingsStatus.textContent = "Saved."; settingsStatus.style.color = "var(--success)";
   setTimeout(() => settingsModal.classList.add("hidden"), 500);
 });
 
 clearApiKeyBtn.addEventListener("click", () => {
-  localStorage.removeItem(API_KEY_STORAGE);
-  apiKeyInput.value = "";
+  localStorage.removeItem(API_KEY_STORAGE); apiKeyInput.value = "";
   scheduleCloudSync();
-  settingsStatus.textContent = "API key removed.";
-  settingsStatus.style.color = "var(--muted)";
+  settingsStatus.textContent = "API key removed."; settingsStatus.style.color = "var(--muted)";
 });
 
 exportBackupBtn.addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify({ subjects, subjectSets, subjectSubSets, decks, hscQuestions, reviewHistory }, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ subjects, subjectSets, subjectSubSets, decks, hscQuestions, reviewHistory, syllabusMastery }, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = `hsc-harness-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   URL.revokeObjectURL(url);
-  settingsStatus.textContent = "Backup exported.";
-  settingsStatus.style.color = "var(--success)";
+  settingsStatus.textContent = "Backup exported."; settingsStatus.style.color = "var(--success)";
 });
 
 importBackupInput.addEventListener("change", (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+  const file = e.target.files[0]; if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
     try {
@@ -1382,17 +1381,13 @@ importBackupInput.addEventListener("change", (e) => {
       if (Array.isArray(data.decks)) decks = data.decks;
       if (Array.isArray(data.hscQuestions)) hscQuestions = data.hscQuestions;
       if (Array.isArray(data.reviewHistory)) reviewHistory = data.reviewHistory;
+      if (data.syllabusMastery) syllabusMastery = data.syllabusMastery;
       saveAll();
-      settingsStatus.textContent = "Restored.";
-      settingsStatus.style.color = "var(--success)";
+      settingsStatus.textContent = "Restored."; settingsStatus.style.color = "var(--success)";
       showView("home");
-    } catch (err) {
-      settingsStatus.textContent = "Invalid backup file.";
-      settingsStatus.style.color = "var(--scarlet)";
-    }
+    } catch (err) { settingsStatus.textContent = "Invalid backup file."; settingsStatus.style.color = "var(--scarlet)"; }
   };
-  reader.readAsText(file);
-  e.target.value = "";
+  reader.readAsText(file); e.target.value = "";
 });
 
 // ===== INDEX HOMEPAGE =====
@@ -1414,6 +1409,7 @@ function renderHome() {
   subjects.forEach((subj, idx) => {
     const subjDecks = decks.filter((d) => d.subject === subj);
     const subjHsc = hscQuestions.filter((h) => h.subject === subj);
+    const { red } = getPriorityPointsForSubject(subj);
     let dueCount = 0;
     subjDecks.forEach((d) => { dueCount += d.cards.filter((c) => c.due <= now).length; });
 
@@ -1425,7 +1421,7 @@ function renderHome() {
         <span class="row-title">${escapeHTML(subj)}</span>
       </div>
       <div class="subject-row-right">
-        <span class="row-meta">${subjDecks.length}e &middot; ${subjHsc.length}q</span>
+        <span class="row-meta">${subjDecks.length}e &middot; ${subjHsc.length}q${red.length ? ` &middot; <span style="color:#fca5a5;">${red.length} red</span>` : ""}</span>
         <span class="due-pill ${dueCount === 0 ? "clear" : ""}">${dueCount} due</span>
         <div class="row-actions">
           <button class="icon-btn rename-subj-btn" title="Rename">&#9998;</button>
@@ -1478,8 +1474,7 @@ function renderSetBar() {
 
   setFilterBar.innerHTML = "";
   const allBtn = document.createElement("button");
-  allBtn.className = `set-pill ${activeSetFilter === "All" ? "active" : ""}`;
-  allBtn.textContent = "All";
+  allBtn.className = `set-pill ${activeSetFilter === "All" ? "active" : ""}`; allBtn.textContent = "All";
   allBtn.addEventListener("click", () => { activeSetFilter = "All"; activeSubSetFilter = "All"; openHscSetName = null; isBlindDrillMode = false; renderSubjectWorkspace(); });
   setFilterBar.appendChild(allBtn);
 
@@ -1500,18 +1495,15 @@ function renderSetBar() {
 addSetBtn.addEventListener("click", () => {
   const name = prompt(`New Set / Topic for ${activeSubject}:`);
   if (!name || !name.trim()) return;
-  activeSetFilter = ensureSetExists(activeSubject, name);
-  activeSubSetFilter = "All";
-  saveAll();
-  renderSubjectWorkspace();
+  activeSetFilter = ensureSetExists(activeSubject, name); activeSubSetFilter = "All";
+  saveAll(); renderSubjectWorkspace();
 });
 
 function populateSetSelect(selectEl, subj, selectedVal) {
   const sets = getSetsForSubject(subj);
   selectEl.innerHTML = "";
   (sets.length ? sets : ["Uncategorised"]).forEach((s) => {
-    const opt = document.createElement("option");
-    opt.value = s; opt.textContent = s;
+    const opt = document.createElement("option"); opt.value = s; opt.textContent = s;
     if (s === selectedVal) opt.selected = true;
     selectEl.appendChild(opt);
   });
@@ -1524,6 +1516,7 @@ function renderSubjectWorkspace() {
   populateSyllabusModules(activeSubject);
   renderSetBar();
   renderBottomSubSetBar();
+  renderMasteryStrip();
 
   const matchesSet = (item) =>
     (activeSetFilter === "All" || (item.set || "Uncategorised") === activeSetFilter) &&
@@ -1552,8 +1545,7 @@ function renderSubjectWorkspace() {
       groupEl.innerHTML = `<div class="set-group-head"><span class="set-group-title">${escapeHTML(setName)}</span><span class="set-group-line"></span></div><div class="card-grid"></div>`;
       const grid = groupEl.querySelector(".card-grid");
       grouped[setName].forEach((deck) => {
-        const dueCount = deck.cards.filter((c) => c.due <= now).length;
-        const mastery = getDeckMastery(deck);
+        const dueCount = deck.cards.filter((c) => c.due <= now).length, mastery = getDeckMastery(deck);
         const cardEl = document.createElement("div");
         cardEl.className = "deck-card";
         cardEl.innerHTML = `
@@ -1644,17 +1636,12 @@ startBlindDrillBtn.addEventListener("click", () => {
   const pool = hscQuestions.filter((h) => h.subject === activeSubject);
   if (!pool.length) return;
   blindDrillIds = shuffleArray(pool).slice(0, 8).map((q) => q.id);
-  isBlindDrillMode = true;
-  openHscSetName = null;
-  drillMissedOnly = false;
-  missedMcqIds.clear();
+  isBlindDrillMode = true; openHscSetName = null; drillMissedOnly = false; missedMcqIds.clear();
   renderSubjectWorkspace();
 });
 
 function renderActiveHscSet(setName) {
-  clearAllTimers();
-  stopDictation();
-  document.body.style.overflow = "";
+  clearAllTimers(); stopDictation(); document.body.style.overflow = "";
   activeHscSetTitle.textContent = isBlindDrillMode ? "Mixed Blind Drill (Topics Hidden)" : setName;
   renameActiveHscSetBtn.classList.toggle("hidden", isBlindDrillMode);
 
@@ -1681,17 +1668,13 @@ function renderActiveHscSet(setName) {
   drillMissedMcqBtn.textContent = drillMissedOnly ? "Show All" : `Drill Missed (${missedMcqIds.size})`;
 
   hscActiveQuestionsList.innerHTML = "";
-  if (!items.length) {
-    hscActiveQuestionsList.innerHTML = `<div class="empty-state">No questions in this filter.</div>`;
-    return;
-  }
+  if (!items.length) { hscActiveQuestionsList.innerHTML = `<div class="empty-state">No questions in this filter.</div>`; return; }
 
   items.forEach((q, idx) => {
     if (q.type === "mcq") {
       const el = document.createElement("div");
       el.className = "hsc-item";
-      const letters = ["A", "B", "C", "D"];
-      const opts = Array.isArray(q.options) ? q.options : [];
+      const letters = ["A", "B", "C", "D"], opts = Array.isArray(q.options) ? q.options : [];
       el.innerHTML = `
         <div class="hsc-head">
           <div class="title-row">
@@ -1705,9 +1688,7 @@ function renderActiveHscSet(setName) {
         <div class="mcq-options"></div>
         <div class="detail-box hidden mcq-exp"></div>
       `;
-
-      const optsWrap = el.querySelector(".mcq-options");
-      const expBox = el.querySelector(".mcq-exp");
+      const optsWrap = el.querySelector(".mcq-options"), expBox = el.querySelector(".mcq-exp");
       let answered = false;
 
       opts.forEach((optText, optIdx) => {
@@ -1749,6 +1730,7 @@ function renderActiveHscSet(setName) {
     let remaining = defaultSeconds;
     let uploadedPhotos = [];
     const verbGuide = NESA_VERB_GUIDES[q.verb] || "Answer directly with syllabus terminology and specific evidence.";
+    const dotPointLabel = q.targetedFocus || q.set || activeSubject;
 
     const el = document.createElement("div");
     el.className = "hsc-item";
@@ -1798,6 +1780,13 @@ function renderActiveHscSet(setName) {
           <button class="btn danger-ghost btn-sm del-hsc-btn">Delete</button>
         </div>
       </div>
+      <div class="flag-bar">
+        <span class="mono-muted">Flag dot-point:</span>
+        <button class="flag-btn red" data-flag="red">Red (&lt;75%)</button>
+        <button class="flag-btn amber" data-flag="amber">Flagged (75-99%)</button>
+        <button class="flag-btn green" data-flag="green">Green (100%)</button>
+        <span class="mono-muted flag-status-note"></span>
+      </div>
       <div class="detail-box ai-box ai-fb hidden"></div>
       ${q.scaffold ? `<div class="detail-box scaffold hidden">${q.syllabusModule ? `<strong>Syllabus Area:</strong> ${escapeHTML(q.syllabusModule)}\n` : ""}${q.targetedFocus ? `<strong>Targeted Focus:</strong> ${escapeHTML(q.targetedFocus)}\n\n` : ""}<strong>Band 6 Plan${isBlindDrillMode ? ` (${escapeHTML(q.set)})` : ""}:</strong>\n${escapeHTML(q.scaffold)}</div>` : ""}
       <div class="detail-box crit hidden"><strong>Marking Criteria:</strong>\n${escapeHTML(q.criteria)}</div>
@@ -1818,8 +1807,24 @@ function renderActiveHscSet(setName) {
     const scaffoldEl = el.querySelector(".scaffold");
     const aiMarkBtn = el.querySelector(".ai-mark-btn");
     const aiFeedbackEl = el.querySelector(".ai-fb");
+    const flagBtns = el.querySelectorAll(".flag-btn");
+    const flagStatusNote = el.querySelector(".flag-status-note");
 
     attachDictation(el.querySelector(".dictate-q-btn"), answerBox);
+
+    function highlightFlagUI(status, noteText) {
+      flagBtns.forEach((b) => b.classList.toggle("active", b.dataset.flag === status));
+      if (noteText) flagStatusNote.textContent = noteText;
+    }
+
+    flagBtns.forEach((b) => {
+      b.addEventListener("click", () => {
+        const st = b.dataset.flag;
+        const pctVal = st === "green" ? 100 : st === "amber" ? 85 : 50;
+        recordDotPointScore(activeSubject, dotPointLabel, q.syllabusModule || "", pctVal, st);
+        highlightFlagUI(st, `Saved "${dotPointLabel}" as ${st.toUpperCase()}`);
+      });
+    });
 
     function renderPhotoPreviews() {
       photoPreviewRow.innerHTML = "";
@@ -1827,26 +1832,16 @@ function renderActiveHscSet(setName) {
       uploadedPhotos.forEach((ph, i) => {
         const chip = document.createElement("div");
         chip.className = "photo-chip";
-        chip.innerHTML = `
-          <img src="${ph.previewUrl}" class="photo-thumb" alt="Handwritten page ${i + 1}" />
-          <span>Page ${i + 1}</span>
-          <button class="icon-btn del" title="Remove photo">&times;</button>
-        `;
-        chip.querySelector(".del").addEventListener("click", () => {
-          uploadedPhotos.splice(i, 1);
-          renderPhotoPreviews();
-        });
+        chip.innerHTML = `<img src="${ph.previewUrl}" class="photo-thumb" alt="Handwritten page ${i + 1}" /><span>Page ${i + 1}</span><button class="icon-btn del" title="Remove photo">&times;</button>`;
+        chip.querySelector(".del").addEventListener("click", () => { uploadedPhotos.splice(i, 1); renderPhotoPreviews(); });
         photoPreviewRow.appendChild(chip);
       });
     }
 
     photoInput.addEventListener("change", async (e) => {
       const files = Array.from(e.target.files || []).slice(0, 3 - uploadedPhotos.length);
-      for (const f of files) {
-        try { uploadedPhotos.push(await processHandwritingPhoto(f)); } catch (err) {}
-      }
-      renderPhotoPreviews();
-      e.target.value = "";
+      for (const f of files) { try { uploadedPhotos.push(await processHandwritingPhoto(f)); } catch (err) {} }
+      renderPhotoPreviews(); e.target.value = "";
     });
 
     fsBtn.addEventListener("click", () => {
@@ -1861,9 +1856,8 @@ function renderActiveHscSet(setName) {
     });
 
     timerBtn.addEventListener("click", () => {
-      if (activeTimers[q.id]) {
-        clearInterval(activeTimers[q.id]); delete activeTimers[q.id]; timerBtn.textContent = "Resume";
-      } else {
+      if (activeTimers[q.id]) { clearInterval(activeTimers[q.id]); delete activeTimers[q.id]; timerBtn.textContent = "Resume"; }
+      else {
         timerBtn.textContent = "Pause";
         activeTimers[q.id] = setInterval(() => {
           if (remaining > 0) { remaining--; timerDisp.textContent = formatClock(remaining); }
@@ -1887,9 +1881,7 @@ function renderActiveHscSet(setName) {
       try {
         const prompt = `You are a Socratic HSC tutor for ${activeSubject}. Question (${q.marks}): ${q.question}\n${q.syllabusModule ? `Syllabus Area: ${q.syllabusModule}\n` : ""}${q.targetedFocus ? `Target concept: ${q.targetedFocus}\n` : ""}Student's reasoning so far: "${thinkBox.value.trim() || "None yet"}"\nGive ONLY a 1-2 sentence hint that unblocks their next reasoning step WITHOUT giving away the answer.`;
         hintBox.textContent = await callGeminiText(prompt);
-      } catch (err) {
-        hintBox.textContent = "Could not reach Gemini API.";
-      }
+      } catch (err) { hintBox.textContent = "Could not reach Gemini API."; }
     });
 
     el.querySelector(".toggle-criteria-btn").addEventListener("click", () => critEl.classList.toggle("hidden"));
@@ -1897,18 +1889,9 @@ function renderActiveHscSet(setName) {
     if (scafBtn && scaffoldEl) scafBtn.addEventListener("click", () => scaffoldEl.classList.toggle("hidden"));
 
     aiMarkBtn.addEventListener("click", async () => {
-      const ans = answerBox.value.trim();
-      const hasPhotos = uploadedPhotos.length > 0;
-      if (!ans && !hasPhotos) {
-        aiFeedbackEl.classList.remove("hidden");
-        aiFeedbackEl.textContent = "Type an answer or upload a photo of your handwriting first.";
-        return;
-      }
-      if (!localStorage.getItem(API_KEY_STORAGE)) {
-        aiFeedbackEl.classList.remove("hidden");
-        aiFeedbackEl.textContent = "Add a Gemini API key in Settings to enable AI marking.";
-        return;
-      }
+      const ans = answerBox.value.trim(), hasPhotos = uploadedPhotos.length > 0;
+      if (!ans && !hasPhotos) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Type an answer or upload a photo of your handwriting first."; return; }
+      if (!localStorage.getItem(API_KEY_STORAGE)) { aiFeedbackEl.classList.remove("hidden"); aiFeedbackEl.textContent = "Add a Gemini API key in Settings to enable AI marking."; return; }
       aiFeedbackEl.classList.remove("hidden");
       aiFeedbackEl.textContent = hasPhotos ? "Reading your handwriting and marking against Band 6 criteria..." : "Marking against Band 6 criteria...";
       try {
@@ -1918,12 +1901,27 @@ ${q.targetedFocus ? `Target Concept Assessed: ${q.targetedFocus}\n` : ""}Marking
 Student Rough Thinking: ${thinkBox.value.trim() || "N/A"}
 ${ans ? `Typed Response:\n${ans}\n` : ""}${hasPhotos ? `The student attached ${uploadedPhotos.length} photo(s) of their handwritten response. Read the handwriting carefully and mark it.` : ""}
 
-Provide:
-1. Estimated Mark out of ${q.marks}
-2. Strengths (2 concise bullets)
-3. Exact fixes needed for full Band 6 marks (2-3 specific bullets)${hasPhotos ? "\n4. Note if any handwritten line was unclear." : ""}`;
+CRITICAL FORMAT:
+Line 1 MUST be strictly: SCORE: X/${markNum} (where X is the mark awarded, e.g. SCORE: ${Math.max(1, markNum - 1)}/${markNum}).
+Then provide:
+1. Strengths (2 concise bullets)
+2. Exact fixes needed for full Band 6 marks (2-3 specific bullets)${hasPhotos ? "\n3. Note if any handwritten line was unclear." : ""}`;
 
-        aiFeedbackEl.textContent = await callGeminiText(promptText, uploadedPhotos);
+        const feedback = await callGeminiText(promptText, uploadedPhotos);
+        aiFeedbackEl.textContent = feedback;
+
+        const parsed = parseScoreFromAI(feedback, q.marks);
+        if (parsed) {
+          const entry = recordDotPointScore(activeSubject, dotPointLabel, q.syllabusModule || "", parsed.pct);
+          if (entry) {
+            const labelMap = {
+              red: `Auto-flagged RED (${parsed.pct}%) — prioritised for re-testing`,
+              amber: `Auto-flagged AMBER (${parsed.pct}%) — needs polish for 100%`,
+              green: `Auto-flagged GREEN (${parsed.pct}%) — Mastered!`,
+            };
+            highlightFlagUI(entry.status, labelMap[entry.status]);
+          }
+        }
       } catch (err) {
         aiFeedbackEl.textContent = `Marking failed (${err.message || "API error"}). Check your key or model ID in Settings.`;
       }
@@ -1946,8 +1944,7 @@ drillMissedMcqBtn.addEventListener("click", () => { drillMissedOnly = !drillMiss
 
 // ===== PDF / TEXT LOADER =====
 genContextFile.addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+  const file = e.target.files[0]; if (!file) return;
   if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
     if (typeof window.pdfjsLib === "undefined") { setBanner(subjectStatusBanner, "error", "PDF reader unavailable."); e.target.value = ""; return; }
     setBanner(subjectStatusBanner, "info", `Reading "${escapeHTML(file.name)}"...`);
@@ -1965,29 +1962,18 @@ genContextFile.addEventListener("change", async (e) => {
   }
   const reader = new FileReader();
   reader.onload = () => { genContextNotes.value = reader.result; setBanner(subjectStatusBanner, "success", `Loaded "${escapeHTML(file.name)}".`); };
-  reader.readAsText(file);
-  e.target.value = "";
+  reader.readAsText(file); e.target.value = "";
 });
 
-// ===== GEMINI API (WITH 503 AUTO-RETRY) & MODULE-LOCKED GENERATOR =====
+// ===== GEMINI API (WITH 503 AUTO-RETRY) & MODULE-LOCKED WEIGHTED GENERATOR =====
 function parseGeminiJSON(rawText) {
   let cleaned = String(rawText || "").trim();
   cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  const firstBracket = cleaned.indexOf("[");
-  const lastBracket = cleaned.lastIndexOf("]");
-  if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
-    cleaned = cleaned.slice(firstBracket, lastBracket + 1);
-  }
-  cleaned = cleaned
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/,\s*([}\]])/g, "$1")
-    .replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":');
-  try {
-    const parsed = JSON.parse(cleaned);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (e) {
-    throw new Error(`${e.message} | Raw start: ${cleaned.slice(0, 120)}`);
-  }
+  const firstBracket = cleaned.indexOf("["), lastBracket = cleaned.lastIndexOf("]");
+  if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) cleaned = cleaned.slice(firstBracket, lastBracket + 1);
+  cleaned = cleaned.replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, "$1").replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":');
+  try { const parsed = JSON.parse(cleaned); return Array.isArray(parsed) ? parsed : []; }
+  catch (e) { throw new Error(`${e.message} | Raw start: ${cleaned.slice(0, 120)}`); }
 }
 
 async function fetchWithRetry(url, options, maxRetries = 2) {
@@ -2007,19 +1993,10 @@ async function callGeminiText(promptText, images = []) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getApiModel())}:generateContent?key=${encodeURIComponent(key)}`;
   const parts = [{ text: promptText }];
   if (Array.isArray(images)) {
-    images.forEach((img) => {
-      if (img && img.data) parts.push({ inlineData: { mimeType: img.mimeType || "image/jpeg", data: img.data } });
-    });
+    images.forEach((img) => { if (img && img.data) parts.push({ inlineData: { mimeType: img.mimeType || "image/jpeg", data: img.data } }); });
   }
-  const res = await fetchWithRetry(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contents: [{ parts }] }),
-  });
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    throw new Error(`API ${res.status}${errBody ? `: ${errBody.slice(0, 120)}` : ""}`);
-  }
+  const res = await fetchWithRetry(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts }] }) });
+  if (!res.ok) { const errBody = await res.text().catch(() => ""); throw new Error(`API ${res.status}${errBody ? `: ${errBody.slice(0, 120)}` : ""}`); }
   return (await res.json()).candidates?.[0]?.content?.parts?.[0]?.text || "";
 }
 
@@ -2068,17 +2045,10 @@ async function callGeminiJSON(promptText, qType) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       contents: [{ parts: [{ text: promptText }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema,
-        temperature: 0.5,
-      },
+      generationConfig: { responseMimeType: "application/json", responseSchema, temperature: 0.5 },
     }),
   });
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    throw new Error(`API ${res.status}${errBody ? `: ${errBody.slice(0, 120)}` : ""}`);
-  }
+  if (!res.ok) { const errBody = await res.text().catch(() => ""); throw new Error(`API ${res.status}${errBody ? `: ${errBody.slice(0, 120)}` : ""}`); }
   const data = await res.json();
   return parseGeminiJSON(data.candidates?.[0]?.content?.parts?.[0]?.text || "[]");
 }
@@ -2101,11 +2071,7 @@ generateHscBtn.addEventListener("click", async () => {
 
   const moduleInfo = detectSyllabusModule(activeSubject, selectedModule, focus, setName, contextNotes);
 
-  setBanner(
-    subjectStatusBanner,
-    "info",
-    `Writing ${count} NESA ${activeSubject}${moduleInfo.matched ? ` (${escapeHTML(moduleInfo.matched.name)})` : ""} question(s)...`
-  );
+  setBanner(subjectStatusBanner, "info", `Writing ${count} NESA ${activeSubject}${moduleInfo.matched ? ` (${escapeHTML(moduleInfo.matched.name)})` : ""} question(s)...`);
   generateHscBtn.disabled = true;
 
   let results = null, usedAI = false;
@@ -2124,14 +2090,23 @@ ${moduleInfo.excluded.map((e) => `- ${e}`).join("\n")}
 - Set "syllabusModule" to "${moduleInfo.matched.name}" in every question.`;
       } else {
         syllabusBoundaryBlock = `=== STRICT SYLLABUS MODULE BOUNDARY (DO NOT CROSS) ===
-1. First, identify the EXACT single NSW NESA Year 12 ${activeSubject} syllabus module/focus area that "${focus || setName}" belongs to${moduleInfo.allNames ? ` (choose ONE from: ${moduleInfo.allNames.join(" | ")})` : ""}.
+1. Identify the EXACT single NSW NESA Year 12 ${activeSubject} syllabus module/focus area that "${focus || setName}" belongs to${moduleInfo.allNames ? ` (choose ONE from: ${moduleInfo.allNames.join(" | ")})` : ""}.
 2. Write that single module name in "syllabusModule".
-3. Stay 100% INSIDE that single syllabus module. NEVER blend, reference, or pull case-study phrasing from any OTHER module/focus area of ${activeSubject}.
+3. Stay 100% INSIDE that single syllabus module. NEVER blend, reference, or pull case-study phrasing from any OTHER module/focus area.
 4. NEVER hardcode non-mandated school-chosen case studies (e.g. Great Barrier Reef, Barangaroo) in the question stem.`;
       }
 
-      const primaryFocusBlock = focus
-        ? `=== #1 MANDATORY TARGET DOT-POINT / FOCUS ===
+      // Weighted Mastery Priority (when focus is blank, prioritize RED & AMBER dot-points)
+      const { red, amber, green } = getPriorityPointsForSubject(activeSubject);
+      const filterByMod = (arr) =>
+        moduleInfo.matched ? arr.filter((x) => !x.module || x.module === moduleInfo.matched.name) : arr;
+      const modRed = filterByMod(red);
+      const modAmber = filterByMod(amber);
+      const modGreen = filterByMod(green);
+
+      let primaryFocusBlock = "";
+      if (focus) {
+        primaryFocusBlock = `=== #1 MANDATORY TARGET DOT-POINT / FOCUS ===
 The student specifically wants to be assessed on:
 "${focus}"
 
@@ -2139,11 +2114,20 @@ NON-NEGOTIABLE RULES:
 1. EVERY SINGLE ONE of the ${count} questions MUST directly assess "${focus}" (if multiple points are listed, distribute them across the ${count} questions).
 2. In each JSON object, fill "targetedFocus" with the exact concept from "${focus}" being tested.
 3. ${
-            subtleFocus
-              ? `IMPLICIT EXAM FRAMING: Write authentic NESA exam scenarios/questions where a Band 6 student MUST independently apply "${focus}" to earn full marks — instead of lazily asking "Define [focus]" or awkwardly pasting raw notes.`
-              : `EXPLICIT EXAM FRAMING: Directly name and test "${focus}" in the question stem.`
-          }`
-        : `Test distinct, high-yield Year 12 NSW NESA syllabus dot-points strictly within the locked module above.`;
+          subtleFocus
+            ? `IMPLICIT EXAM FRAMING: Write authentic NESA exam scenarios/questions where a Band 6 student MUST independently apply "${focus}" to earn full marks — instead of lazily asking "Define [focus]" or awkwardly pasting raw notes.`
+            : `EXPLICIT EXAM FRAMING: Directly name and test "${focus}" in the question stem.`
+        }`;
+      } else if (modRed.length || modAmber.length) {
+        primaryFocusBlock = `=== ADAPTIVE WEAK-POINT PRIORITY (WEIGHTED TESTING) ===
+The student has tracked their past performance. Weight the ${count} questions as follows:
+${modRed.length ? `- HIGH PRIORITY (RED <75% — test these FIRST & MOST): ${modRed.map((r) => `"${r.label}" (${r.lastPct}%)`).join(", ")}` : ""}
+${modAmber.length ? `- MEDIUM PRIORITY (FLAGGED 75-99% — polish these): ${modAmber.map((a) => `"${a.label}" (${a.lastPct}%)`).join(", ")}` : ""}
+${modGreen.length ? `- MASTERED (GREEN 100% — AVOID repeating unless necessary): ${modGreen.map((g) => `"${g.label}"`).join(", ")}` : ""}
+Fill "targetedFocus" with the exact dot-point name being tested.`;
+      } else {
+        primaryFocusBlock = `Test distinct, high-yield Year 12 NSW NESA syllabus dot-points strictly within the locked module above. Put the exact dot-point in "targetedFocus".`;
+      }
 
       const notesInstruction = contextNotes
         ? `STUDENT NOTES (use ONLY details relevant to "${focus || (moduleInfo.matched ? moduleInfo.matched.name : activeSubject)}"; use NESA open phrasing instead of hardcoding personal case studies into the stem):\n${contextNotes.slice(0, 14000)}`
@@ -2159,7 +2143,7 @@ ${primaryFocusBlock}
 ${notesInstruction}
 
 Create exactly ${count} genuine HSC-standard Multiple Choice Questions (${difficulty}).
-- Every question MUST stay strictly inside the locked syllabus module and directly test "${focus || activeSubject}".
+- Every question MUST stay strictly inside the locked syllabus module.
 - NEVER blend concepts from other modules or test trivia about non-mandated school case studies.
 - All 4 options must be plausible and similar in length (no A/B/C/D prefixes).
 
